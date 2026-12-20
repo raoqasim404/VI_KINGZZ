@@ -1,0 +1,5 @@
+# Local build toolchain, re-provisioned by scripts/bootstrap.sh (never committed)
+.buildtools/
+build/
+*.class
+__pycache__/

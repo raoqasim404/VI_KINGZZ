@@ -1,0 +1,426 @@
+package com.vikingzz.wifiguard.router;
+
+import com.vikingzz.wifiguard.core.GuardLog;
+import com.vikingzz.wifiguard.core.LanGuard;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Client for the Huawei HG-series / EchoLife ONT web UI (the interface served at
+ * http://192.168.18.1 by the ISP-provisioned routers).
+ *
+ * The flow reproduced here is the one the router's own JavaScript performs:
+ *
+ *   POST /asp/GetRandCount.asp        -> one-time "x.X_HW_Token" (BOM prefixed)
+ *   POST /login.cgi                   -> UserName / base64(PassWord) / Language / token
+ *   POST /html/bbsp/userdevinfo/getuserdevinfo.asp
+ *                                     -> JS literals describing every LAN client
+ *   GET  /html/bbsp/macfilter/macfilter.asp
+ *                                     -> filter on/off, blacklist/whitelist, entries, token
+ *   POST .../set.cgi | add.cgi | del.cgi
+ *                                     -> mutate the filter (each POST consumes a token)
+ *
+ * Known firmware quirks handled here:
+ *   - the token body starts with a UTF-8 BOM,
+ *   - the session is bound to the client IP, cookies are usually absent,
+ *   - the ONT only tolerates spaced-out requests, and holds a single session,
+ *   - the page embeds state as \xHH-escaped JS strings, not JSON,
+ *   - the CGI query string must keep literal '/' in RequestFile.
+ */
+public final class HuaweiClient {
+
+    private static final String TAG = "router";
+    private static final String UA =
+            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    + "Chrome/120.0.0.0 Mobile Safari/537.36";
+
+    /** The ONT gets flaky when hammered; keep a gap between requests. */
+    private static final long MIN_GAP_MS = 900L;
+
+    /** Page + CGI directory candidates, most likely first. */
+    private static final String[] FILTER_DIRS = {
+            "/html/bbsp/macfilter",
+            "/html/ssmp/macfilter",
+            "/html/bbsp/wlanfilter",
+            "/html/bbsp/wlanfilter1"
+    };
+
+    private static final String MAC_FILTER_DOMAIN = "InternetGatewayDevice.X_HW_Security.MacFilter";
+
+    // ---- regexes (tolerant of firmware differences) -----------------------
+
+
+
+    private final String host;
+    private final String base;
+    private final String user;
+    private final String password;
+
+    private String cookieHeader = "";
+    private long lastRequestAt;
+    private long loginAt;
+    private String filterDir;
+
+    public HuaweiClient(String host, String user, String password) throws RouterException {
+        String h = LanGuard.normalizeHost(host);
+        LanGuard.assertLanTarget(h);
+        this.host = h;
+        this.base = "http://" + h;
+        this.user = user == null ? "" : user.trim();
+        this.password = password == null ? "" : password;
+    }
+
+    public String host() {
+        return host;
+    }
+
+    // ------------------------------------------------------------------ auth
+
+    public synchronized void ensureSession(long maxAgeMs) throws RouterException {
+        if (loginAt > 0 && System.currentTimeMillis() - loginAt < maxAgeMs) {
+            return;
+        }
+        login();
+    }
+
+    public synchronized void login() throws RouterException {
+        long started = System.currentTimeMillis();
+        loginAt = 0;
+        try {
+            get("/");
+        } catch (RouterException ignored) {
+            // some firmwares 404 "/" but still serve /login.cgi; keep going
+            GuardLog.i(TAG, "GET / did not answer, continuing to token step");
+        }
+
+        String raw = post("/asp/GetRandCount.asp", "");
+        String token = raw.replace("\uFEFF", "").trim();
+        if (token.isEmpty()) {
+            throw new RouterException(RouterException.Kind.PARSING,
+                    "Router did not return a login token");
+        }
+
+        String body = "UserName=" + enc(user)
+                + "&PassWord=" + enc(base64(password))
+                + "&Language=english"
+                + "&x.X_HW_Token=" + enc(token);
+
+        String resp = post("/login.cgi", body);
+
+        boolean wrongCreds = resp.contains("txt_Username") || resp.contains("txt_Password");
+        boolean expiredMarker = resp.contains("pageName = \"/\"") || resp.contains("pageName='/'");
+        if (wrongCreds || expiredMarker) {
+            throw new RouterException(RouterException.Kind.AUTH,
+                    "The router rejected that username or password");
+        }
+        loginAt = System.currentTimeMillis();
+        GuardLog.i(TAG, "logged in as " + user + " in " + (loginAt - started) + " ms");
+    }
+
+    /** Drops the cached session so the next call logs in again. */
+    public synchronized void invalidateSession() {
+        loginAt = 0;
+    }
+
+    // --------------------------------------------------------------- devices
+
+    public synchronized List<RouterDevice> devices() throws RouterException {
+        String ajax = post("/html/bbsp/userdevinfo/getuserdevinfo.asp", "");
+        List<RouterDevice> list = PageParser.parseDevices(ajax);
+        if (!list.isEmpty()) {
+            return list;
+        }
+
+        String page = "";
+        try {
+            page = get("/html/bbsp/userdevinfo/userdevinfo1.asp");
+        } catch (RouterException e) {
+            GuardLog.i(TAG, "device page unavailable: " + e.getMessage());
+        }
+        list = PageParser.parseDevices(page);
+        if (!list.isEmpty()) {
+            return list;
+        }
+
+        String token = PageParser.findToken(page);
+        if (!token.isEmpty()) {
+            list = PageParser.parseDevices(post("/html/bbsp/userdevinfo/getuserdevinfo.asp",
+                    "x.X_HW_Token=" + enc(token)));
+        }
+        GuardLog.i(TAG, "device list: " + list.size() + " entries");
+        return list;
+    }
+
+    // ---------------------------------------------------------- mac filtering
+
+    public synchronized FilterState filter() throws RouterException {
+        RouterException last = null;
+        List<String> dirs = new ArrayList<String>();
+        if (filterDir != null) {
+            dirs.add(filterDir);
+        }
+        for (String d : FILTER_DIRS) {
+            if (!dirs.contains(d)) {
+                dirs.add(d);
+            }
+        }
+        for (String dir : dirs) {
+            try {
+                String body = get(dir + "/macfilter.asp");
+                FilterState st = PageParser.parseFilter(body);
+                if (!st.token.isEmpty()) {
+                    filterDir = dir;
+                    return st;
+                }
+                last = new RouterException(RouterException.Kind.PARSING,
+                        "Found the MAC filter page but not its security token");
+            } catch (RouterException e) {
+                last = e;
+            }
+        }
+        throw last != null ? last
+                : new RouterException(RouterException.Kind.UNSUPPORTED,
+                "This router does not expose MAC filtering");
+    }
+
+    public synchronized void setFilterMode(boolean enabled, boolean whitelist, String token)
+            throws RouterException {
+        String body = "x.MacFilterRight=" + (enabled ? "1" : "0")
+                + "&x.MacFilterPolicy=" + (whitelist ? "1" : "0")
+                + "&x.X_HW_Token=" + enc(token);
+        post(cgiPath("/set.cgi", "InternetGatewayDevice.X_HW_Security"), body);
+        GuardLog.i(TAG, "filter set enabled=" + enabled + " whitelist=" + whitelist);
+    }
+
+    public synchronized void addEntry(String mac, String alias, String token) throws RouterException {
+        String body = "x.SourceMACAddress=" + enc(mac)
+                + "&x.DeviceAlias=" + enc(alias == null ? "" : alias)
+                + "&x.X_HW_Token=" + enc(token);
+        post(cgiPath("/add.cgi", MAC_FILTER_DOMAIN), body);
+        GuardLog.i(TAG, "added filter entry for " + mac);
+    }
+
+    public synchronized void removeEntry(String domain, String token) throws RouterException {
+        if (domain == null || domain.isEmpty()) {
+            throw new RouterException(RouterException.Kind.ROUTER_STATE,
+                    "Router did not give an id for that filter entry");
+        }
+        String body = enc(domain) + "=&x.X_HW_Token=" + enc(token);
+        post(cgiPath("/del.cgi", MAC_FILTER_DOMAIN), body);
+        GuardLog.i(TAG, "removed filter entry");
+    }
+
+    private String cgiPath(String cgi, String xParam) {
+        String dir = filterDir == null ? FILTER_DIRS[0] : filterDir;
+        // Built by hand: '/' must stay literal in RequestFile (the CGI 404s on
+        // %2F) and the value is relative to the web root, without a leading '/'.
+        String requestFile = (dir + "/macfilter.asp");
+        if (requestFile.startsWith("/")) {
+            requestFile = requestFile.substring(1);
+        }
+        return dir + cgi + "?x=" + xParam + "&RequestFile=" + requestFile;
+    }
+
+    // ---------------------------------------------------------------- parsing
+
+
+
+
+
+    // ------------------------------------------------------------------- http
+
+    private static final class Response {
+        final int code;
+        final String body;
+
+        Response(int code, String body) {
+            this.code = code;
+            this.body = body;
+        }
+    }
+
+    private String get(String path) throws RouterException {
+        Response r = request("GET", path, null);
+        if (sessionLost(r.body) && !path.startsWith("/login")) {
+            GuardLog.i(TAG, "session expired during " + path + ", signing in again");
+            login();
+            r = request("GET", path, null);
+        }
+        return r.body;
+    }
+
+    private static boolean sessionLost(String body) {
+        return body != null
+                && (body.contains("pageName = \"/\"") || body.contains("pageName='/'"));
+    }
+
+    private String post(String path, String form) throws RouterException {
+        Response r = request("POST", path, form);
+        if (sessionLost(r.body) && !path.startsWith("/login")) {
+            GuardLog.i(TAG, "session expired during " + path + ", signing in again");
+            login();
+            r = request("POST", path, form);
+        }
+        if (r.code >= 400) {
+            throw new RouterException(RouterException.Kind.UNSUPPORTED,
+                    "Router refused " + path + " (HTTP " + r.code + ")");
+        }
+        return r.body;
+    }
+
+    private Response request(String method, String path, String form) throws RouterException {
+        pace();
+        HttpURLConnection c = null;
+        try {
+            URL url = new URL(base + path);
+            if (!host.equalsIgnoreCase(url.getHost())) {
+                throw new RouterException(RouterException.Kind.LAN_ONLY,
+                        "Blocked a request that tried to leave the router");
+            }
+            c = (HttpURLConnection) url.openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(15000);
+            c.setUseCaches(false);
+            c.setRequestMethod(method);
+            c.setRequestProperty("User-Agent", UA);
+            c.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*");
+            c.setRequestProperty("Accept-Language", "en-US,en;q=0.8");
+            c.setRequestProperty("Referer", base + "/");
+            if (cookieHeader != null && !cookieHeader.isEmpty()) {
+                c.setRequestProperty("Cookie", cookieHeader);
+            }
+            if (form != null) {
+                byte[] payload = form.getBytes("UTF-8");
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                c.setRequestProperty("Origin", base);
+                c.setFixedLengthStreamingMode(payload.length);
+                OutputStream os = c.getOutputStream();
+                os.write(payload);
+                os.flush();
+                os.close();
+            }
+
+            int code = c.getResponseCode();
+            captureCookies(c);
+
+            InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String body = is == null ? "" : readAll(is);
+            if (body.contains("pageName = \"/\"") && !path.startsWith("/login")) {
+                loginAt = 0; // session was kicked (single-session ONT)
+            }
+            return new Response(code, body);
+        } catch (RouterException e) {
+            throw e;
+        } catch (java.net.SocketTimeoutException e) {
+            throw new RouterException(RouterException.Kind.NETWORK, "Router timed out", e);
+        } catch (java.net.UnknownHostException e) {
+            throw new RouterException(RouterException.Kind.NETWORK,
+                    "Router address could not be resolved", e);
+        } catch (IOException e) {
+            throw new RouterException(RouterException.Kind.NETWORK, describe(e), e);
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    private static String describe(Exception e) {
+        String m = e.getMessage();
+        if (m == null) {
+            return "Could not talk to the router";
+        }
+        if (m.contains("ECONNREFUSED") || m.contains("Connection refused")) {
+            return "Router refused the connection - is the web UI enabled?";
+        }
+        if (m.contains("ENETUNREACH") || m.contains("EHOSTUNREACH")) {
+            return "No route to the router - are you connected to its Wi-Fi?";
+        }
+        return "Could not talk to the router (" + m + ")";
+    }
+
+    private void pace() {
+        long now = System.currentTimeMillis();
+        long wait = MIN_GAP_MS - (now - lastRequestAt);
+        if (lastRequestAt > 0 && wait > 0) {
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        lastRequestAt = System.currentTimeMillis();
+    }
+
+    private void captureCookies(HttpURLConnection c) {
+        try {
+            List<String> set = c.getHeaderFields().get("Set-Cookie");
+            if (set == null || set.isEmpty()) {
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String s : set) {
+                int semi = s.indexOf(';');
+                String pair = semi > 0 ? s.substring(0, semi) : s;
+                if (sb.length() > 0) {
+                    sb.append("; ");
+                }
+                sb.append(pair);
+            }
+            cookieHeader = sb.toString();
+        } catch (Exception ignored) {
+            // cookies are optional on this platform
+        }
+    }
+
+    private static String readAll(InputStream is) throws IOException {
+        try {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
+            byte[] buf = new byte[8192];
+            int n;
+            int total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > 4 * 1024 * 1024) {
+                    break; // refuse to buffer anything absurd
+                }
+                bos.write(buf, 0, n);
+            }
+            return new String(bos.toByteArray(), "UTF-8");
+        } finally {
+            try {
+                is.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    static String enc(String s) {
+        try {
+            return URLEncoder.encode(s == null ? "" : s, "UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String base64(String s) {
+        try {
+            return android.util.Base64.encodeToString(
+                    s.getBytes("UTF-8"), android.util.Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+}
