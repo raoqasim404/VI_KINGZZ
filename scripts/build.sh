@@ -82,6 +82,7 @@ fi
   --ks "$KS" --ks-pass pass:vikingzz --key-pass pass:vikingzz --ks-key-alias vikingzz \
   --min-sdk-version "$MIN_SDK" \
   --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+  --v4-signing-enabled false \
   --out "$DIST/ViKingzzGuard.apk" "$OUT/app-aligned.apk"
 
 # signing is verified with Android's own apksigner (v1 off, v2+v3 on, minSdk 24)
