@@ -4,3 +4,6 @@ build/
 *.class
 __pycache__/
 dist/*.idsig
+
+# root copy of the built APK (the canonical one lives in dist/)
+/ViKingzzGuard.apk
