@@ -48,7 +48,7 @@ public final class GuardController {
 
     private final Prefs prefs;
     private final GuardLog log;
-    private HuaweiClient client;
+    private volatile HuaweiClient client;
 
     public GuardController(Prefs prefs, GuardLog log) {
         this.prefs = prefs;
@@ -64,8 +64,13 @@ public final class GuardController {
         return client;
     }
 
-    /** Forget the cached session/client (after credentials change). */
-    public synchronized void reset() {
+    /**
+     * Forget the cached session/client (after a credentials or target change).
+     * Deliberately not synchronized: it is called from the UI thread and must
+     * never wait behind an in-flight router operation. Losing the race just
+     * means an already-running request finishes with the previous client.
+     */
+    public void reset() {
         client = null;
     }
 

@@ -288,8 +288,8 @@ public final class HuaweiClient {
             }
             c = (HttpURLConnection) url.openConnection();
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(15000);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(10000);
             c.setUseCaches(false);
             c.setRequestMethod(method);
             c.setRequestProperty("User-Agent", UA);
