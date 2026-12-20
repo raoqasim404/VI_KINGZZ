@@ -7,6 +7,12 @@ Huawei/PTCL-style installations), talking to the same web interface the router's
 own admin page uses. It does not need root, a special app on the other phone, or
 any cloud service.
 
+![Home screen, device allowed](docs/preview-allowed.png)
+![Home screen, device blocked](docs/preview-blocked.png)
+
+*(Design previews rendered from the same geometry and palette as the Java
+views — see `scripts/preview_ui.py`. The APK is the real thing.)*
+
 ```
 ┌──────────────────────────────────────┐
 │  VI KINGZZ                    ⟳  ⚙  │
