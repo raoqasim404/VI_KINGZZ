@@ -52,12 +52,9 @@ public final class HomeActivity extends Activity {
         super.onCreate(savedInstanceState);
         Ui.applySystemBars(this);
         setContentView(buildUi());
-
-        if (needsUnlock()) {
-            askToUnlock();
-        } else {
-            unlockedOnce = true;
-        }
+        // The unlock prompt is driven from onResume, never here: onCreate is
+        // always followed by onResume, which would ask twice.
+        unlockedOnce = !needsUnlock();
     }
 
     @Override
@@ -133,7 +130,7 @@ public final class HomeActivity extends Activity {
         col.addView(Ui.spacer(this, 24));
         orb = new PowerOrb(this);
         orb.setAccent(NEUTRAL);
-        int orbSize = Math.min(Ui.dpi(this, 252), (int) (screenHeightDp() * 0.40f));
+        int orbSize = Math.min(Ui.dpi(this, 252), Math.round(Ui.dp(this, screenHeightDp() * 0.40f)));
         LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(orbSize, orbSize);
         orbLp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(orb, orbLp);
