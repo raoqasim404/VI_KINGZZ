@@ -96,18 +96,44 @@ public final class HuaweiClient {
             "/html/bbsp/parentctrl/parentctrl.asp",
             "/html/bbsp/wlandev/wlandev.asp",
             "/html/bbsp/userdevinfo/userdevinfo1.asp",
+            "/html/bbsp/parentctrl/parentctrl1.asp",
+            "/html/bbsp/timeRestriction/timerestriction.asp",
+            "/html/bbsp/ipfilter/ipfilter.asp",
+            "/html/bbsp/firewall/firewall.asp",
+            "/html/bbsp/wlanmacfilter/wlanmacfilter.asp",
     };
 
     /** GET-only reconnaissance: which of these does this firmware actually serve? */
-    public synchronized void probePages() {
+    public synchronized String probePages() {
+        StringBuilder report = new StringBuilder();
         for (String page : PROBE_PAGES) {
+            String line;
             try {
                 Response r = request("GET", page, null);
-                GuardLog.i(TAG, "probe " + page + " -> HTTP " + r.code + " " + r.body.length() + "b");
+                line = page + "  " + r.code + "  " + r.body.length() + "b"
+                        + (r.code == 200 ? "  " + hint(r.body) : "");
             } catch (RouterException e) {
-                GuardLog.i(TAG, "probe " + page + " -> " + e.getMessage());
+                line = page + "  " + e.getMessage();
             }
+            GuardLog.i(TAG, "probe " + line);
+            report.append(line).append('\n');
         }
+        return report.toString();
+    }
+
+    /** First table constructor or heading on a page, to identify what it offers. */
+    private static String hint(String body) {
+        if (body == null || body.isEmpty()) {
+            return "";
+        }
+        java.util.regex.Matcher ctor = java.util.regex.Pattern
+                .compile("(?i)\\b(st[A-Z][A-Za-z0-9_]*)\\s*\\(").matcher(body);
+        if (ctor.find()) {
+            return ctor.group(1) + "(…)";
+        }
+        java.util.regex.Matcher title = java.util.regex.Pattern
+                .compile("(?is)<title>\\s*([^<]{1,40})").matcher(body);
+        return title.find() ? title.group(1).trim() : "";
     }
 
     /** The last macfilter.asp body, trimmed to the parts that matter. */
@@ -390,12 +416,35 @@ public final class HuaweiClient {
         return false;
     }
 
+    /**
+     * Adds a MAC to the table.
+     *
+     * The page carries a per-entry {@code MacFilterRight} flag next to
+     * {@code MacFilterPolicy}. Omitting it leaves the entry in whatever the
+     * firmware treats as the default - which on this box looks like "permitted",
+     * i.e. a table entry that politely does nothing. The flag is sent with the
+     * entry first, with the two-field body (the one already known to be
+     * accepted here) as the fallback.
+     */
     public synchronized void addEntry(String mac, String alias, String token) throws RouterException {
-        String body = "x.SourceMACAddress=" + enc(mac)
-                + "&x.DeviceAlias=" + enc(alias == null ? "" : alias)
+        String path = cgiPath("/add.cgi", MAC_FILTER_DOMAIN);
+        String name = alias == null ? "" : alias;
+        String withRights = "x.SourceMACAddress=" + enc(mac)
+                + "&x.DeviceAlias=" + enc(name)
+                + "&x.DeviceName=" + enc(name)
+                + "&x.MacFilterRight=0"
+                + "&x.MacFilterPolicy=0"
                 + "&x.X_HW_Token=" + enc(token);
-        post(cgiPath("/add.cgi", MAC_FILTER_DOMAIN), body);
-        GuardLog.i(TAG, "added filter entry for " + mac);
+        Response first = request("POST", path, withRights);
+        GuardLog.i(TAG, "add with rights -> HTTP " + first.code);
+        if (first.code < 400) {
+            return;
+        }
+        String plain = "x.SourceMACAddress=" + enc(mac)
+                + "&x.DeviceAlias=" + enc(name)
+                + "&x.X_HW_Token=" + enc(token);
+        post(path, plain);
+        GuardLog.i(TAG, "added filter entry for " + mac + " (plain body)");
     }
 
     public synchronized void removeEntry(String domain, String token) throws RouterException {

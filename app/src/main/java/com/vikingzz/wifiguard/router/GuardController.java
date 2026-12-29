@@ -165,6 +165,23 @@ public final class GuardController {
         });
     }
 
+    /** Which control pages this firmware serves - for the settings screen. */
+    public void capabilities(final Bg.Callback<String> cb) {
+        GuardApp.bg().run(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    HuaweiClient c = client();
+                    c.ensureSession(SESSION_MAX_AGE_MS);
+                    c.filter();
+                    GuardApp.bg().deliver(cb, c.probePages(), null);
+                } catch (Exception e) {
+                    GuardApp.bg().deliver(cb, null, e);
+                }
+            }
+        });
+    }
+
     /** The router's own macfilter.asp, trimmed - for the settings screen. */
     public void filterPageExcerpt(final Bg.Callback<String> cb) {
         GuardApp.bg().run(new Runnable() {

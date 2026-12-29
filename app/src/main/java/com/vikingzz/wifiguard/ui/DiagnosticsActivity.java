@@ -33,6 +33,7 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
 
     private TextView logView;
     private TextView pageView;
+    private TextView capsView;
     private LinearLayout routerCard;
     private ScrollView page;
     private boolean loadingRouter;
@@ -46,6 +47,28 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
         refreshLog();
         loadRouterView();
         loadPageExcerpt();
+        loadCapabilities();
+    }
+
+    /** Which control pages this router actually has - one screenshot tells all. */
+    private void loadCapabilities() {
+        if (capsView == null) {
+            return;
+        }
+        capsView.setText("Probing…");
+        GuardApp.controller().capabilities(
+                new com.vikingzz.wifiguard.core.Bg.Callback<String>() {
+                    @Override
+                    public void ok(String value) {
+                        capsView.setText(value == null || value.isEmpty()
+                                ? "No pages answered." : value);
+                    }
+
+                    @Override
+                    public void fail(Exception e) {
+                        capsView.setText(e.getMessage() == null ? "No answer" : e.getMessage());
+                    }
+                });
     }
 
     /** The router's own macfilter.asp, trimmed to the lines that matter. */
@@ -221,6 +244,31 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
         pageView.setTextIsSelectable(true);
         pageCard.addView(pageView);
         col.addView(pageCard);
+
+        // ---- what else this router exposes
+        col.addView(Ui.spacer(this, 12));
+        LinearLayout capsCard = Ui.column(this);
+        capsCard.setBackground(Ui.cardFlat(this));
+        int cp = Ui.dpi(this, 15);
+        capsCard.setPadding(cp, cp, cp, cp);
+        LinearLayout capsHead = Ui.row(this);
+        capsHead.addView(Ui.label(this, "Router capabilities"));
+        capsHead.addView(Ui.flexible(this));
+        TextView capsRefresh = Ui.text(this, "Probe again", 11.5f, Ui.GREEN_DEEP, Ui.medium());
+        capsRefresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadCapabilities();
+            }
+        });
+        capsHead.addView(capsRefresh);
+        capsCard.addView(capsHead);
+        capsCard.addView(Ui.spacer(this, 8));
+        capsView = Ui.text(this, "", 9.5f, Ui.INK_SOFT, Ui.mono());
+        capsView.setLineSpacing(Ui.dp(this, 1.5f), 1f);
+        capsView.setTextIsSelectable(true);
+        capsCard.addView(capsView);
+        col.addView(capsCard);
 
         // ---- connection facts
         col.addView(Ui.spacer(this, 12));
