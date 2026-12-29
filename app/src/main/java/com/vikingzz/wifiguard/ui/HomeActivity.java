@@ -340,9 +340,8 @@ public final class HomeActivity extends Activity {
         hintLabel.setTextColor(Ui.INK_SOFT);
         if (s.blocked) {
             hintLabel.setText(s.online
-                    // the honest case: the rule is on the router, but the phone
-                    // kept the session it already had
-                    ? "Rule is set. Turn " + shortName(s.name) + "'s Wi-Fi off and on to apply it."
+                    // the rule is written, the router just is not acting on it
+                    ? "Rule is set, but the router is still carrying " + shortName(s.name) + "."
                     : shortName(s.name) + " is off the Wi-Fi. Tap to allow it back.");
         } else {
             hintLabel.setText("Tap to cut " + shortName(s.name) + " off the Wi-Fi.");

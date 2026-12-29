@@ -174,6 +174,7 @@ public final class GuardController {
                     HuaweiClient c = client();
                     c.ensureSession(SESSION_MAX_AGE_MS);
                     c.filter();
+                    c.probePages();
                     GuardApp.bg().deliver(cb, c.filterPageExcerpt(), null);
                 } catch (Exception e) {
                     GuardApp.bg().deliver(cb, null, e);
@@ -238,6 +239,7 @@ public final class GuardController {
         List<RouterDevice> devices = c.devices();
         RouterDevice match = resolve(devices);
         String mac = match != null && !match.mac.isEmpty() ? match.mac : prefs.targetMac();
+        boolean wasOnline = match != null && match.online;
         log.add(TAG, (block ? "block " : "allow ") + mac + " (router name="
                 + (match == null ? "not in device list" : match.name)
                 + " " + (match != null && match.online ? "online" : "offline") + ")");
@@ -251,11 +253,21 @@ public final class GuardController {
             }
             log.add(TAG, "filter before: " + f.describe());
 
-            // Always re-assert the switch. The page reports its own state, and
-            // on this firmware that state has been wrong: an entry sitting in a
-            // filter that the router believes is "on" while nothing is filtered.
-            // Writing it again is idempotent, and the read-back below is what
-            // decides whether the app is allowed to say BLOCKED.
+            // Same order the router's own page uses: put the device in the
+            // table first, re-read the page (so the table blob we send back
+            // already contains it), then submit the whole form with the switch
+            // set. Two half-writes are what kept failing on this firmware.
+            if (f.find(mac) == null) {
+                c.addEntry(mac, prefs.targetName(), f.token);
+                f = c.filter();
+                log.add(TAG, "filter after add: " + f.describe());
+                if (f.find(mac) == null) {
+                    throw new RouterException(RouterException.Kind.ROUTER_STATE,
+                            "The router accepted the request but the device never appeared "
+                                    + "in its block list");
+                }
+            }
+
             boolean wasEnabled = f.enabled;
             boolean accepted = c.setFilterMode(true, f.token);
             f = c.filter();
@@ -265,7 +277,7 @@ public final class GuardController {
                 throw new RouterException(RouterException.Kind.ROUTER_STATE,
                         "The router would not switch its MAC filter on"
                                 + (accepted ? " (it accepted the request but still reports OFF)."
-                                : " (HTTP 403 on set.cgi).") + " Nothing was blocked; see Settings.");
+                                : " (it refused the request).") + " Nothing was blocked.");
             }
             if (f.whitelist) {
                 // Safety interlock: this firmware answered the switch by
@@ -280,18 +292,18 @@ public final class GuardController {
             if (!wasEnabled) {
                 prefs.setWeEnabledFilter(true);
             }
-
             if (f.find(mac) == null) {
-                c.addEntry(mac, prefs.targetName(), f.token);
-                f = c.filter();
-                log.add(TAG, "filter after add: " + f.describe());
-                if (f.find(mac) == null) {
-                    throw new RouterException(RouterException.Kind.ROUTER_STATE,
-                            "The router accepted the request but the device never appeared "
-                                    + "in its block list");
-                }
+                throw new RouterException(RouterException.Kind.ROUTER_STATE,
+                        "The switch went on but the device fell out of the block list.");
             }
+
             log.add(TAG, "blocked " + mac);
+            if (wasOnline) {
+                boolean dropped = waitForDrop(c, mac);
+                log.add(TAG, dropped
+                        ? "target left the network - block is live"
+                        : "target is still online 6s after the rule was written");
+            }
         } else {
             if (f.enabled && !f.whitelist) {
                 FilterState.Entry entry = f.find(mac);
@@ -321,6 +333,31 @@ public final class GuardController {
         }
 
         return statusAfter(c, f, mac);
+    }
+
+    /**
+     * Watches the router's own device list for a few seconds. A MAC filter acts
+     * when a client (re)joins, so the honest signal that it worked is the target
+     * disappearing from the router - not the colour of a button.
+     */
+    private boolean waitForDrop(HuaweiClient c, String mac) {
+        for (int i = 0; i < 3; i++) {
+            try {
+                Thread.sleep(2000L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+            try {
+                RouterDevice d = find(c.devices(), mac);
+                if (d == null || !d.online) {
+                    return true;
+                }
+            } catch (RouterException e) {
+                log.add(TAG, "poll: " + e.getMessage());
+            }
+        }
+        return false;
     }
 
     private Status statusAfter(HuaweiClient c, FilterState f, String mac) throws RouterException {

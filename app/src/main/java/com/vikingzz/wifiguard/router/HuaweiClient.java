@@ -71,6 +71,8 @@ public final class HuaweiClient {
     private String filterDir;
     private String lastFilterPageBody = "";
     private boolean loggedFilterForm;
+    private String formAction = "";
+    private final java.util.List<String[]> formFields = new java.util.ArrayList<String[]>();
 
     public HuaweiClient(String host, String user, String password) throws RouterException {
         String h = LanGuard.normalizeHost(host);
@@ -83,6 +85,29 @@ public final class HuaweiClient {
 
     public String host() {
         return host;
+    }
+
+    /** Pages that could hold a control that acts on a connected client. */
+    private static final String[] PROBE_PAGES = {
+            "/html/bbsp/wlanfilter/wlanfilter.asp",
+            "/html/bbsp/wlanbasic/wlanbasic.asp",
+            "/html/bbsp/macfilter/macfilter.asp",
+            "/html/bbsp/accessdev/accessdev.asp",
+            "/html/bbsp/parentctrl/parentctrl.asp",
+            "/html/bbsp/wlandev/wlandev.asp",
+            "/html/bbsp/userdevinfo/userdevinfo1.asp",
+    };
+
+    /** GET-only reconnaissance: which of these does this firmware actually serve? */
+    public synchronized void probePages() {
+        for (String page : PROBE_PAGES) {
+            try {
+                Response r = request("GET", page, null);
+                GuardLog.i(TAG, "probe " + page + " -> HTTP " + r.code + " " + r.body.length() + "b");
+            } catch (RouterException e) {
+                GuardLog.i(TAG, "probe " + page + " -> " + e.getMessage());
+            }
+        }
     }
 
     /** The last macfilter.asp body, trimmed to the parts that matter. */
@@ -217,6 +242,7 @@ public final class HuaweiClient {
                 if (!st.token.isEmpty()) {
                     filterDir = dir;
                     lastFilterPageBody = body;
+                    parseFilterForm(body);
                     GuardLog.i(TAG, "filter page " + dir + " -> " + st.describe());
                     if (!loggedFilterForm) {
                         loggedFilterForm = true;
@@ -237,6 +263,65 @@ public final class HuaweiClient {
                 "This router does not expose MAC filtering");
     }
 
+    /** Pulls the page's own submit target and fields out of the HTML. */
+    private void parseFilterForm(String body) {
+        formAction = "";
+        formFields.clear();
+        if (body == null) {
+            return;
+        }
+        java.util.regex.Matcher input = java.util.regex.Pattern
+                .compile("(?is)<input\\b[^>]*>").matcher(body);
+        while (input.find()) {
+            String tag = input.group();
+            String name = attr(tag, "name");
+            if (name.isEmpty()) {
+                name = attr(tag, "id");
+            }
+            if (name.isEmpty() || name.toLowerCase(java.util.Locale.US).contains("btn")) {
+                continue;
+            }
+            formFields.add(new String[]{name, attr(tag, "value")});
+        }
+
+        // the page's own CGI link, preferring the one that belongs to this page
+        java.util.regex.Matcher cgi = java.util.regex.Pattern
+                .compile("(?i)[\"']([^\"'\\s]*\\.cgi\\?[^\"'\\s]*)[\"']").matcher(body);
+        String fallback = "";
+        while (cgi.find()) {
+            String url = cgi.group(1).replace("&amp;", "&");
+            if (!url.startsWith("/")) {
+                String dir = filterDir == null ? FILTER_DIRS[0] : filterDir;
+                url = dir + "/" + url;
+            }
+            if (url.toLowerCase(java.util.Locale.US).contains("macfilter")
+                    && url.toLowerCase(java.util.Locale.US).contains("set.cgi")) {
+                formAction = url;
+                break;
+            }
+            if (fallback.isEmpty() && url.toLowerCase(java.util.Locale.US).contains("set.cgi")) {
+                fallback = url;
+            }
+        }
+        if (formAction.isEmpty()) {
+            formAction = fallback;
+        }
+        GuardLog.i(TAG, "form action: " + (formAction.isEmpty() ? "(none found)" : formAction)
+                + " fields=" + formFields.size());
+    }
+
+    private static String attr(String tag, String key) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?i)" + key + "\\s*=\\s*[\"']([^\"']*)[\"']").matcher(tag);
+        return m.find() ? m.group(1) : "";
+    }
+
+    private static boolean isTableField(String name) {
+        String n = name.toLowerCase(java.util.Locale.US);
+        return n.contains("list") || n.contains("cfg") || n.contains("table")
+                || n.contains("filterinfo") || n.contains("configinfo");
+    }
+
     /**
      * Flips the master switch.
      *
@@ -250,6 +335,35 @@ public final class HuaweiClient {
      */
     public synchronized boolean setFilterMode(boolean enabled, String token) throws RouterException {
         String on = enabled ? "1" : "0";
+
+        // 1) Submit the page's own form. This carries the exact object path and
+        //    the exact field names this firmware expects, so it cannot earn the
+        //    403 that a hand-built body did.
+        if (!formAction.isEmpty() && !formFields.isEmpty()) {
+            StringBuilder body = new StringBuilder();
+            String enableField = "";
+            for (String[] field : formFields) {
+                String name = field[0];
+                String lower = name.toLowerCase(java.util.Locale.US);
+                if (lower.contains("enable")) {
+                    enableField = name;
+                    continue;
+                }
+                if (lower.contains("token")) {
+                    continue;
+                }
+                appendField(body, name, field[1]);
+            }
+            appendField(body, enableField.isEmpty() ? "EnableMacFilter" : enableField, on);
+            appendField(body, "X_HW_Token", token);
+            Response r = request("POST", formAction, body.toString());
+            GuardLog.i(TAG, "form submit " + formAction + " -> HTTP " + r.code
+                    + " (field=" + (enableField.isEmpty() ? "EnableMacFilter" : enableField) + ")");
+            if (r.code < 400) {
+                return true;
+            }
+        }
+
         String[][] attempts = {
                 {MAC_FILTER_DOMAIN, "x.EnableMacFilter"},
                 {"InternetGatewayDevice.X_HW_Security", "x.EnableMacFilter"},
@@ -324,6 +438,19 @@ public final class HuaweiClient {
             }
         }
         return sb.length() == 0 ? "(no named fields)" : sb.toString();
+    }
+
+    private static void appendField(StringBuilder body, String name, String value) {
+        if (body.length() > 0) {
+            body.append('&');
+        }
+        String key = name.startsWith("x.") ? name : "x." + name;
+        try {
+            body.append(URLEncoder.encode(key, "UTF-8")).append('=')
+                    .append(URLEncoder.encode(value == null ? "" : value, "UTF-8"));
+        } catch (java.io.UnsupportedEncodingException ignored) {
+            body.append(key).append('=').append(value == null ? "" : value);
+        }
     }
 
     private String cgiPathFor(String xParam, String cgi, String token) {
