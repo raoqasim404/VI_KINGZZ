@@ -40,8 +40,24 @@ The button is the only thing you can get wrong, and it is the size of your thumb
 
 ## Installation
 
-**Download:** [ViKingzzGuard.apk](https://github.com/raoqasim404/VI_KINGZZ/releases/latest/download/ViKingzzGuard.apk)
-— open that link on the phone (Chrome), or copy the file over by USB/Drive.
+**Download (Pick one.)**
+
+| Where | Link |
+|---|---|
+| Google Drive (easiest on the phone) | <https://drive.google.com/file/d/1CXrba_k9dzKdclagfUOLTt2Hn3dsq7T9/view> |
+| GitHub, direct file | <https://github.com/raoqasim404/VI_KINGZZ/raw/arena/541b1767-vi-kingzz/dist/ViKingzzGuard.apk> |
+
+Open the link in Chrome on the phone and download; from Drive, tap the file
+first and use the download icon in the top-right. Either way you end up with
+one file: `ViKingzzGuard.apk` (about 114 KB).
+
+SHA-256 of the published build:
+`6366738633f4b693f28d1ab65137f7f0b247efb9398d969e5a81368c48711375`
+(version 2.0, versionCode 2). If you can, check it before installing:
+
+```bash
+sha256sum ViKingzzGuard.apk
+```
 
 1. Tap the downloaded file. Android asks to allow installs from Chrome (or your
    file manager) the first time — allow it, then tap **Install**.
