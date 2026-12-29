@@ -16,59 +16,39 @@ import android.view.animation.LinearInterpolator;
 import com.vikingzz.wifiguard.ui.Ui;
 
 /**
- * The one big button. Colour and glyph carry the state:
- *   mint  = device is allowed on the network
- *   red   = device is blocked
- *   violet spin = talking to the router
- *
- * A slow breathing glow makes the target obvious without any text.
+ * The button. A solid disc that is green when the device is allowed and red when
+ * it is blocked, with a white power glyph. Flat colour, soft contact shadow, no
+ * gradients on the face - the colour *is* the state.
  */
 public final class PowerOrb extends View {
 
     private static final float PRESS_SCALE = 0.955f;
 
-    private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint disc = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint face = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint glyph = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint progress = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF oval = new RectF();
+    private final Paint spinner = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF arc = new RectF();
 
-    private int accent = Ui.MINT;
-    private boolean busy;
-    private float breath;
+    private int accent = Ui.GREEN;
+    private int shadowFor = 0;
     private float scale = 1f;
     private float spin;
+    private boolean busy;
 
-    private RadialGradient discShader;
-    private int shaderForColor = 0;
-    private ValueAnimator breathAnim;
     private ValueAnimator spinAnim;
     private ValueAnimator pressAnim;
 
     public PowerOrb(Context c) {
         super(c);
-        init();
-    }
-
-    private void init() {
         setClickable(true);
         setFocusable(true);
-        ring.setStyle(Paint.Style.STROKE);
-        ring.setStrokeWidth(Ui.dpi(getContext(), 1f));
         glyph.setStyle(Paint.Style.STROKE);
-        glyph.setStrokeWidth(Ui.dpi(getContext(), 7f));
         glyph.setStrokeCap(Paint.Cap.ROUND);
         glyph.setColor(0xFFFFFFFF);
-        progress.setStyle(Paint.Style.STROKE);
-        progress.setStrokeWidth(Ui.dpi(getContext(), 3f));
-        progress.setStrokeCap(Paint.Cap.ROUND);
-    }
-
-    @Override
-    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        super.onSizeChanged(w, h, oldw, oldh);
-        discShader = null;
+        spinner.setStyle(Paint.Style.STROKE);
+        spinner.setStrokeCap(Paint.Cap.ROUND);
+        spinner.setColor(0xFFFFFFFF);
     }
 
     public void setAccent(int color) {
@@ -76,7 +56,6 @@ public final class PowerOrb extends View {
             return;
         }
         this.accent = color;
-        discShader = null;
         invalidate();
     }
 
@@ -90,8 +69,9 @@ public final class PowerOrb extends View {
         }
         this.busy = busy;
         if (busy) {
+            spinner.setStrokeWidth(Ui.dpi(getContext(), 4f));
             spinAnim = ValueAnimator.ofFloat(0f, 360f);
-            spinAnim.setDuration(1100L);
+            spinAnim.setDuration(1000L);
             spinAnim.setRepeatCount(ValueAnimator.INFINITE);
             spinAnim.setInterpolator(new LinearInterpolator());
             spinAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
@@ -110,30 +90,7 @@ public final class PowerOrb extends View {
     }
 
     @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (breathAnim == null) {
-            breathAnim = ValueAnimator.ofFloat(0f, (float) (Math.PI * 2));
-            breathAnim.setDuration(3200L);
-            breathAnim.setRepeatCount(ValueAnimator.INFINITE);
-            breathAnim.setInterpolator(new LinearInterpolator());
-            breathAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator a) {
-                    breath = (Float) a.getAnimatedValue();
-                    invalidate();
-                }
-            });
-            breathAnim.start();
-        }
-    }
-
-    @Override
     protected void onDetachedFromWindow() {
-        if (breathAnim != null) {
-            breathAnim.cancel();
-            breathAnim = null;
-        }
         if (spinAnim != null) {
             spinAnim.cancel();
             spinAnim = null;
@@ -145,47 +102,39 @@ public final class PowerOrb extends View {
     protected void onDraw(Canvas canvas) {
         float cx = getWidth() / 2f;
         float cy = getHeight() / 2f;
-        float max = Math.min(getWidth(), getHeight()) / 2f;
-        float r = max - Ui.dp(getContext(), 16f);
-
-        float breathe = (float) (Math.sin(breath) * 0.5 + 0.5);
-        float glowR = r * (1.10f + 0.05f * breathe);
+        float r = Math.min(getWidth(), getHeight()) / 2f - Ui.dp(getContext(), 14f);
 
         canvas.save();
         canvas.scale(scale, scale, cx, cy);
 
-        glow.setShader(null);
-        glow.setColor(Ui.alpha(accent, 0.10f + 0.05f * breathe));
-        canvas.drawCircle(cx, cy, glowR, glow);
-
-        if (discShader == null || shaderForColor != accent) {
-            discShader = new RadialGradient(cx, cy - r * 0.45f, r * 1.5f,
-                    new int[]{Ui.alpha(accent, 0.34f), Ui.alpha(accent, 0.12f), 0x05000000},
-                    new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP);
-            shaderForColor = accent;
+        // neutral contact shadow: depth, not a coloured halo
+        if (shadowFor != 1) {
+            shadow.setShader(new RadialGradient(cx, cy + r * 0.10f, r * 1.10f,
+                    new int[]{0x2E000000, 0x14000000, 0x00000000},
+                    new float[]{0.70f, 0.88f, 1f}, Shader.TileMode.CLAMP));
+            shadowFor = 1;
         }
-        disc.setShader(discShader);
-        canvas.drawCircle(cx, cy, r, disc);
+        canvas.drawCircle(cx, cy + r * 0.06f, r * 1.08f, shadow);
 
-        ring.setColor(Ui.alpha(accent, 0.42f));
-        canvas.drawCircle(cx, cy, r, ring);
-        ring.setColor(0x14FFFFFF);
-        canvas.drawCircle(cx, cy, r * 0.80f, ring);
+        face.setColor(accent);
+        canvas.drawCircle(cx, cy, r, face);
 
-        // power glyph
+        // power glyph, optically centred: stem gap at the top
         float gr = r * 0.30f;
-        oval.set(cx - gr, cy - gr + r * 0.06f, cx + gr, cy + gr + r * 0.06f);
-        glyph.setColor(0xFFFFFFFF);
-        glyph.setAlpha(235);
-        canvas.drawArc(oval, 132f, 276f, false, glyph);
-        canvas.drawLine(cx, cy - r * 0.42f, cx, cy - r * 0.10f, glyph);
+        float gy = cy + r * 0.09f;
+        glyph.setStrokeWidth(Ui.dp(getContext(), 7.2f));
+        arc.set(cx - gr, gy - gr, cx + gr, gy + gr);
+        canvas.drawArc(arc, 305f, 290f, false, glyph);
+        canvas.drawLine(cx, gy - r * 0.48f, cx, gy - r * 0.02f, glyph);
 
         if (busy) {
-            oval.set(cx - r * 1.02f, cy - r * 1.02f, cx + r * 1.02f, cy + r * 1.02f);
-            progress.setColor(Ui.alpha(Ui.VIOLET, 0.95f));
-            canvas.drawArc(oval, spin, 96f, false, progress);
-            progress.setColor(0x1AFFFFFF);
-            canvas.drawArc(oval, spin + 180f, 96f, false, progress);
+            float sr = r * 0.80f;
+            arc.set(cx - sr, cy - sr, cx + sr, cy + sr);
+            spinner.setStrokeWidth(Ui.dp(getContext(), 3.5f));
+            spinner.setAlpha(235);
+            canvas.drawArc(arc, spin, 78f, false, spinner);
+            spinner.setAlpha(80);
+            canvas.drawArc(arc, spin + 180f, 60f, false, spinner);
         }
         canvas.restore();
     }
@@ -223,7 +172,7 @@ public final class PowerOrb extends View {
         }
         final float from = scale;
         pressAnim = ValueAnimator.ofFloat(0f, 1f);
-        pressAnim.setDuration(160L);
+        pressAnim.setDuration(150L);
         pressAnim.setInterpolator(new DecelerateInterpolator());
         pressAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override

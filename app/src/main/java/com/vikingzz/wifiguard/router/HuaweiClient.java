@@ -194,7 +194,14 @@ public final class HuaweiClient {
 
     public synchronized void setFilterMode(boolean enabled, boolean whitelist, String token)
             throws RouterException {
-        String body = "x.MacFilterRight=" + (enabled ? "1" : "0")
+        // Firmware in this range spells the master switch either way; send both
+        // names (the CGI ignores what it does not know) so one request covers
+        // both builds. Mode is always written explicitly - an implicit default
+        // here would mean "allow only the listed devices", which is the one
+        // mistake that can drop the whole house off the network.
+        String on = enabled ? "1" : "0";
+        String body = "x.EnableFilter=" + on
+                + "&x.MacFilterRight=" + on
                 + "&x.MacFilterPolicy=" + (whitelist ? "1" : "0")
                 + "&x.X_HW_Token=" + enc(token);
         post(cgiPath("/set.cgi", "InternetGatewayDevice.X_HW_Security"), body);

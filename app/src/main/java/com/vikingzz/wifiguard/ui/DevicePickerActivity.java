@@ -45,9 +45,7 @@ public final class DevicePickerActivity extends Activity {
 
     private View buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.addView(new com.vikingzz.wifiguard.ui.views.AuroraView(this),
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setBackgroundColor(Ui.BG);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -154,9 +152,9 @@ public final class DevicePickerActivity extends Activity {
         card.setPadding(p, p, p, p);
 
         LinearLayout row = Ui.row(this);
-        TextView avatar = Ui.text(this, d.initial(), 15f, Color.WHITE, Ui.black());
+        TextView avatar = Ui.text(this, d.initial(), 15f, selected ? Color.WHITE : Ui.INK_SOFT, Ui.black());
         avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(Ui.oval(selected ? Ui.alpha(Ui.VIOLET, 0.65f) : 0x22FFFFFF));
+        avatar.setBackground(Ui.oval(selected ? Ui.GREEN : Ui.WASH));
         row.addView(avatar, new LinearLayout.LayoutParams(
                 Ui.dpi(this, 40), Ui.dpi(this, 40)));
 
@@ -174,10 +172,10 @@ public final class DevicePickerActivity extends Activity {
 
         if (selected || suggested) {
             TextView badge = Ui.text(this, selected ? "SELECTED" : "OPPO F7?",
-                    9f, selected ? Color.WHITE : Ui.MINT, Ui.black());
+                    9f, selected ? Color.WHITE : Ui.GREEN_DEEP, Ui.black());
             badge.setLetterSpacing(0.1f);
-            badge.setBackground(Ui.pill(selected ? Ui.alpha(Ui.VIOLET, 0.75f) : 0x1A2BE8C4,
-                    selected ? 0x00FFFFFF : Ui.alpha(Ui.MINT, 0.4f)));
+            badge.setBackground(Ui.pill(selected ? Ui.GREEN : Ui.GREEN_WASH,
+                    selected ? 0x00FFFFFF : Ui.alpha(Ui.GREEN, 0.30f)));
             badge.setPadding(Ui.dpi(this, 8), Ui.dpi(this, 4),
                     Ui.dpi(this, 8), Ui.dpi(this, 4));
             row.addView(badge);

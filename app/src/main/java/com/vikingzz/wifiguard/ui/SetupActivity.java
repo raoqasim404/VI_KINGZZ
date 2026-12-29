@@ -21,7 +21,6 @@ import com.vikingzz.wifiguard.core.GuardApp;
 import com.vikingzz.wifiguard.core.LanGuard;
 import com.vikingzz.wifiguard.router.RouterDevice;
 import com.vikingzz.wifiguard.router.RouterException;
-import com.vikingzz.wifiguard.ui.views.AuroraView;
 
 import java.util.List;
 
@@ -52,8 +51,7 @@ public final class SetupActivity extends Activity {
 
     private View buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.addView(new AuroraView(this), new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setBackgroundColor(Ui.BG);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -137,7 +135,7 @@ public final class SetupActivity extends Activity {
         e.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         try {
-            e.setHighlightColor(Ui.alpha(Ui.VIOLET, 0.35f));
+            e.setHighlightColor(Ui.alpha(Ui.GREEN, 0.22f));
         } catch (Exception ignored) {
         }
         return e;

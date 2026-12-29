@@ -1,242 +1,211 @@
 #!/usr/bin/env python3
-"""
-Renders a *design preview* of the home screen using the same geometry, palette
-and type scale as the Java UI (AuroraView + PowerOrb + cards).
+"""Renders the two home-screen states exactly as HomeActivity lays them out.
 
-This is not a device screenshot - it exists so the look can be reviewed without
-installing the APK. Sizes are derived from the 248dp orb and 20dp page padding
-at a 3x density (1080 x 2340 phone).
+Geometry, type sizes and colours are read from the same numbers the Java code
+uses (see ui/Ui.java and ui/HomeActivity.java), so these previews track the
+build instead of drifting from it.
+
+    python3 scripts/preview_ui.py        ->  docs/preview-allowed.png
+                                             docs/preview-blocked.png
+
+Fonts: DejaVu Sans stands in for Roboto (no network, no Roboto in the image).
+Metrics are close enough that the composition - spacing, sizes, weights - is
+what the phone shows.
 """
-import math
 import os
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "docs")
+
 W, H = 1080, 2340
-S = 3  # 3x density: 1dp -> 3px
+DENSITY = 3.0  # xxhdpi: 360dp x 780dp
+SS = 2         # supersample
+PX = int(W * SS)
+PY = int(H * SS)
 
-BG_TOP = (7, 6, 14)
-BG_BOTTOM = (20, 16, 38)
-VIOLET = (124, 92, 255)
-MINT = (43, 232, 196)
-DANGER = (255, 71, 103)
-DIM = (155, 150, 184)
-FAINT = (106, 101, 133)
-TEXT = (244, 242, 255)
-
-BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-REG = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+FONT_DIR = "/usr/share/fonts/truetype/dejavu"
+BOLD = os.path.join(FONT_DIR, "DejaVuSans-Bold.ttf")
+REG = os.path.join(FONT_DIR, "DejaVuSans.ttf")
 
 
-def font(path, px):
-    return ImageFont.truetype(path, int(px))
+def dp(v):
+    return v * DENSITY * SS
 
 
-def lerp(a, b, t):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
+def sp(v):
+    return v * DENSITY * SS * 1.0
 
 
-def background():
-    img = Image.new("RGB", (W, H))
-    d = ImageDraw.Draw(img)
-    for y in range(H):
-        d.line([(0, y), (W, y)], fill=lerp(BG_TOP, BG_BOTTOM, y / H))
-
-    glow = Image.new("RGB", (W, H), (0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    r1 = int(max(W, H) * 0.62)
-    gd.ellipse([W * 0.18 - r1, H * 0.20 - r1, W * 0.18 + r1, H * 0.20 + r1], fill=VIOLET)
-    r2 = int(max(W, H) * 0.46)
-    gd.ellipse([W * 0.86 - r2, H * 0.78 - r2, W * 0.86 + r2, H * 0.78 + r2],
-               fill=(int(MINT[0] * 0.5), int(MINT[1] * 0.5), int(MINT[2] * 0.5)))
-    glow = glow.filter(ImageFilter.GaussianBlur(W * 0.22))
-    return _add(img, glow)
+BG = (251, 250, 247)
+INK = (21, 20, 15)
+INK_SOFT = (107, 103, 92)
+INK_FAINT = (168, 163, 153)
+HAIR = (230, 226, 216)
+GREEN = (23, 163, 74)
+RED = (217, 45, 32)
+WHITE = (255, 255, 255)
 
 
-def _add(base, glow):
-    px, gx = base.load(), glow.load()
-    for y in range(H):
-        for x in range(W):
-            r, g, b = px[x, y]
-            gr, gg, gb = gx[x, y]
-            px[x, y] = (min(255, r + gr // 6), min(255, g + gg // 6), min(255, b + gb // 6))
-    return base
+def font(path, size):
+    return ImageFont.truetype(path, int(size))
 
 
-def rounded_card(img, box, radius, top_alpha=26, bottom_alpha=10, stroke=34):
+def text_w(d, s, f, tracking=0.0):
+    if not s:
+        return 0.0
+    w = 0.0
+    for ch in s:
+        w += d.textlength(ch, font=f) + tracking
+    return w - tracking
+
+
+def draw_tracked(d, cx, cy, s, f, fill, tracking=0.0, anchor_mid=True):
+    """Text with letter spacing, centred on (cx, cy) or left-anchored."""
+    total = text_w(d, s, f, tracking)
+    x = cx - total / 2 if anchor_mid else cx
+    for ch in s:
+        d.text((x, cy), ch, font=f, fill=fill, anchor="lm")
+        x += d.textlength(ch, font=f) + tracking
+
+
+def power_glyph(img, cx, cy, r, colour=WHITE):
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    x0, y0, x1, y1 = box
-    overlay = Image.new("RGBA", (int(x1 - x0), int(y1 - y0)))
-    od = ImageDraw.Draw(overlay)
-    for y in range(overlay.height):
-        a = int(top_alpha + (bottom_alpha - top_alpha) * (y / overlay.height))
-        od.line([(0, y), (overlay.width, y)], fill=(255, 255, 255, a))
-    mask = Image.new("L", overlay.size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        [0, 0, overlay.width - 1, overlay.height - 1], radius=radius, fill=255)
-    layer.paste(overlay, (int(x0), int(y0)), mask)
-    d.rounded_rectangle(box, radius=radius, outline=(255, 255, 255, stroke), width=1)
-    img.alpha_composite(layer)
-
-
-def layer(img):
-    """RGBA layer + draw fn, composited so translucent fills really are translucent."""
-    class _L:
-        def __enter__(self):
-            self.img = img
-            self.l = Image.new("RGBA", img.size, (0, 0, 0, 0))
-            self.d = ImageDraw.Draw(self.l)
-            return self.d
-        def __exit__(self, *a):
-            self.img.alpha_composite(self.l)
-    return _L()
-
-
-def orb(img, cx, cy, r, accent):
-    halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    hd = ImageDraw.Draw(halo)
-    hd.ellipse([cx - r * 1.12, cy - r * 1.12, cx + r * 1.12, cy + r * 1.12],
-               fill=accent + (90,))
-    halo = halo.filter(ImageFilter.GaussianBlur(r * 0.28))
-    img.alpha_composite(halo)
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    # disc gradient: bright top, fading bottom
-    disc = Image.new("RGBA", (int(r * 2.4), int(r * 2.4)), (0, 0, 0, 0))
-    dd = ImageDraw.Draw(disc)
-    steps = 90
-    for i in range(steps, 0, -1):
-        t = i / steps
-        rr = r * t
-        a = int(92 * (1 - t) ** 0.9 + 8)
-        dd.ellipse([r * 1.2 - rr, r * 1.2 - rr - r * 0.18, r * 1.2 + rr, r * 1.2 + rr - r * 0.18],
-                   fill=accent + (a,))
-    mask = Image.new("L", disc.size, 0)
-    ImageDraw.Draw(mask).ellipse([0, 0, disc.width - 1, disc.height - 1], fill=255)
-    layer.paste(disc, (int(cx - r * 1.2), int(cy - r * 1.2)), mask)
-    # rings
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=accent + (110,), width=S)
-    d.ellipse([cx - r * 0.80, cy - r * 0.80, cx + r * 0.80, cy + r * 0.80],
-              outline=(255, 255, 255, 20), width=S)
-    # power glyph
     gr = r * 0.30
-    box = [cx - gr, cy - gr + r * 0.06, cx + gr, cy + gr + r * 0.06]
-    d.arc(box, 132, 132 + 276, fill=(255, 255, 255, 235), width=int(S * 2.4))
-    d.line([(cx, cy - r * 0.42), (cx, cy - r * 0.10)], fill=(255, 255, 255, 235), width=int(S * 2.4))
+    gy = cy + r * 0.09
+    w = max(2, int(dp(7.2) * 0.9))
+    box = [cx - gr, gy - gr, cx + gr, gy + gr]
+    d.arc(box, start=305, end=305 + 290, fill=colour, width=w)
+    d.line([cx, gy - r * 0.48, cx, gy - r * 0.02], fill=colour, width=w)
     img.alpha_composite(layer)
 
 
-def shield_icon(d, x, y, size, color):
-    pts = [(x + size * 0.5, y), (x + size, y + size * 0.28), (x + size, y + size * 0.62),
-           (x + size * 0.5, y + size), (x, y + size * 0.62), (x, y + size * 0.28)]
-    d.polygon(pts, fill=color + (255,))
+def soft_shadow(img, cx, cy, r):
+    """Neutral contact shadow, offset down - depth without a coloured halo."""
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.ellipse([cx - r * 0.99, cy - r * 0.90 + r * 0.06, cx + r * 0.99, cy + r * 0.99],
+              fill=(0, 0, 0, 52))
+    layer = layer.filter(ImageFilter.GaussianBlur(radius=dp(14)))
+    img.alpha_composite(layer)
 
 
-def gear_button(img, cx, cy, r, kind="sliders"):
-    with layer(img) as d:
-        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 22),
-                  outline=(255, 255, 255, 40), width=1)
-        if kind == "sliders":
-            for dy, knob in ((-r * 0.26, -r * 0.34), (r * 0.26, r * 0.30)):
-                d.line([(cx - r * 0.52, cy + dy), (cx + r * 0.52, cy + dy)],
-                       fill=TEXT + (235,), width=int(S * 0.75))
-                d.ellipse([cx + knob - S * 0.95, cy + dy - S * 0.95,
-                           cx + knob + S * 0.95, cy + dy + S * 0.95], fill=TEXT + (235,))
-        else:
-            d.arc([cx - r * 0.42, cy - r * 0.42, cx + r * 0.42, cy + r * 0.42],
-                  40, 300, fill=TEXT + (235,), width=int(S * 0.8))
-            d.polygon([(cx + r * 0.34, cy - r * 0.52), (cx + r * 0.66, cy - r * 0.06),
-                       (cx + r * 0.18, cy - r * 0.12)], fill=TEXT + (235,))
+def refresh_glyph(img, cx, cy, size, colour=INK):
+    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    w = max(2, int(dp(1.7)))
+    r = size * 0.46
+    d.arc([cx - r, cy - r, cx + r, cy + r], start=290, end=110 + 360,
+          fill=colour, width=w)
+    # arrow head at the arc's start, pointing clockwise
+    ax, ay = cx - r * 0.02, cy - r
+    head = size * 0.30
+    d.polygon([(ax - head * 0.55, ay - head * 0.10),
+               (ax + head * 0.60, ay - head * 0.10),
+               (ax + head * 0.12, ay + head * 0.62)], fill=colour)
+    img.alpha_composite(layer)
 
 
-def wifi_icon(d, cx, cy, size, color):
-    for rr, dy in ((size * 0.62, size * 0.10), (size * 0.36, size * 0.10)):
-        d.arc([cx - rr, cy - rr * 0.86 + dy, cx + rr, cy + rr * 0.86 + dy],
-              204, 336, fill=color + (255,), width=int(S * 0.7))
-    d.ellipse([cx - S * 0.9, cy + size * 0.28 - S * 0.9,
-               cx + S * 0.9, cy + size * 0.28 + S * 0.9], fill=color + (255,))
-
-
-def render(state, path):
-    accent = DANGER if state == "blocked" else MINT
-    img = background().convert("RGBA")
+def screen(blocked):
+    """Draws the home screen at 2x, then downsamples to 1080x2340."""
+    img = Image.new("RGBA", (PX, PY), BG + (255,))
     d = ImageDraw.Draw(img)
 
-    pad = 20 * S
-    y = 20 * S + 26 * S  # page padding + status bar allowance
+    accent = RED if blocked else GREEN
+    state = "BLOCKED" if blocked else "ALLOWED"
+    hint = ("OPPO F7 has no internet. Tap to allow."
+            if blocked else "Tap to cut OPPO F7 off the Wi-Fi.")
 
-    # header
-    shield_icon(d, pad, y, 18 * S, VIOLET)
-    d.text((pad + 27 * S, y + 2 * S), "VI KINGZZ", font=font(BOLD, 11 * S), fill=DIM)
-    gear_button(img, W - pad - 21 * S, y + 9 * S, 21 * S, "sliders")
-    gear_button(img, W - pad - 21 * S - 48 * S, y + 9 * S, 21 * S, "refresh")
+    content_h = 780 - 24 - 24          # inside status + nav bars
+    orb_dp = 252.0
+    fixed = (16 + 44 + 40 + 7 + 17 + 24 + orb_dp + 20 + 28 + 7 + 19)
+    spare = content_h - fixed - (22 + 19 + 22 + 16)   # footer is anchored separately
+    gap_a = spare * (1 / 2.25)
+    gap_b = spare * (1.25 / 2.25)      # unused visually, keeps parity with the layout
+    assert gap_b > 0
 
-    y += 60 * S
-    d.text((pad, y), "Wi-Fi Guard", font=font(BOLD, 30 * S), fill=TEXT)
-    y += 44 * S
-    d.text((pad, y), "Cut one device off your Wi-Fi. Tap on, tap off.",
-           font=font(REG, 13 * S), fill=DIM)
+    pad = 26.0
 
-    # orb
-    y += 40 * S
-    r = 118 * S
-    orb(img, W // 2, y + r, r, accent)
-    y += 2 * r + 24 * S
+    # ---- header -----------------------------------------------------------
+    y = 24 + 16
+    draw_tracked(d, dp(pad), dp(y + 22), "VI KINGZZ", font(BOLD, sp(10.5)), INK,
+                 tracking=sp(10.5) * 0.28, anchor_mid=False)
+    rcx, rcy = dp(360 - pad - 22), dp(y + 22)
+    ring_r = dp(22)
+    d.ellipse([rcx - ring_r, rcy - ring_r, rcx + ring_r, rcy + ring_r],
+              fill=WHITE, outline=HAIR, width=max(1, int(dp(1))))
+    refresh_glyph(img, rcx, rcy, dp(17))
+    y += 44 + gap_a
 
-    label = "BLOCKED" if state == "blocked" else "ALLOWED"
-    tw = d.textlength(label, font=font(BOLD, 15 * S))
-    d.text(((W - tw) / 2, y), label, font=font(BOLD, 15 * S), fill=accent)
-    y += 30 * S
-    hint = ("OPPO-F7 is cut off. Tap the orb to let it back on." if state == "blocked"
-            else "Tap the orb to cut OPPO-F7 off your Wi-Fi.")
-    tw = d.textlength(hint, font=font(REG, 12.5 * S))
-    d.text(((W - tw) / 2, y), hint, font=font(REG, 12.5 * S), fill=DIM)
+    # ---- device -----------------------------------------------------------
+    draw_tracked(d, PX / 2, dp(y + 20), "OPPO F7", font(BOLD, sp(34)), INK,
+                 tracking=-sp(34) * 0.012)
+    y += 40 + 7
+    draw_tracked(d, dp(pad) + 0 * 1, dp(y + 8.5), "", font(REG, sp(12.5)), INK_FAINT)
+    draw_tracked(d, PX / 2, dp(y + 9), "192.168.18.11   \u00b7   D2:ED:FC:13:69:1C",
+                 font(REG, sp(13.5)), INK_FAINT)
+    y += 17 + 24
 
-    # device card
-    y += 40 * S
-    card_h = 74 * S
-    rounded_card(img, [pad, y, W - pad, y + card_h], 22 * S)
-    with layer(img) as ld:
-        ld.ellipse([pad + 15 * S, y + 15 * S, pad + 15 * S + 44 * S, y + 15 * S + 44 * S],
-                   fill=(255, 255, 255, 46))
-    iw = d.textlength("O", font=font(BOLD, 17 * S))
-    d.text((pad + 15 * S + (44 * S - iw) / 2, y + 15 * S + 22 * S), "O",
-           font=font(BOLD, 17 * S), fill=TEXT)
-    tx = pad + 15 * S + 44 * S + 13 * S
-    d.text((tx, y + 18 * S), "OPPO-F7", font=font(BOLD, 16 * S), fill=TEXT)
-    d.text((tx, y + 44 * S), "192.168.18.11  ·  D2:ED:FC:13:69:1C",
-           font=font(REG, 11.5 * S), fill=FAINT)
-    d.ellipse([W - pad - 95 * S, y + 32 * S, W - pad - 88 * S, y + 39 * S], fill=MINT)
-    d.text((W - pad - 82 * S, y + 30 * S), "ONLINE", font=font(BOLD, 10 * S), fill=MINT)
-    y += card_h + 12 * S
+    # ---- the button -------------------------------------------------------
+    cx, cy = PX / 2, dp(y) + dp(orb_dp) / 2
+    r = dp(orb_dp) / 2 - dp(14)
+    soft_shadow(img, cx, cy, r * 1.06)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=accent)
+    power_glyph(img, cx, cy, r)
+    y += orb_dp + 20
 
-    # router card
-    rounded_card(img, [pad, y, W - pad, y + card_h], 22 * S)
-    wifi_icon(d, pad + 15 * S + 10 * S, y + 30 * S, 19 * S, MINT)
-    tx = pad + 15 * S + 19 * S + 13 * S
-    d.text((tx, y + 18 * S), "ROUTER", font=font(BOLD, 9 * S), fill=FAINT)
-    d.text((tx, y + 34 * S), "192.168.18.1", font=font(BOLD, 13.5 * S), fill=TEXT)
-    pill_t = "CONNECTED"
-    pw = d.textlength(pill_t, font=font(BOLD, 9.5 * S)) + 18 * S
-    with layer(img) as pd:
-        pd.rounded_rectangle([W - pad - 15 * S - pw, y + 24 * S, W - pad - 15 * S, y + 46 * S],
-                             radius=11 * S, fill=(255, 255, 255, 20),
-                             outline=(255, 255, 255, 38), width=1)
-    d.text((W - pad - 15 * S - pw + 9 * S, y + 29 * S), pill_t,
-           font=font(BOLD, 9.5 * S), fill=MINT)
+    # ---- state ------------------------------------------------------------
+    draw_tracked(d, PX / 2, dp(y + 14), state, font(BOLD, sp(22)), accent,
+                 tracking=sp(22) * 0.16)
+    y += 28 + 7
+    draw_tracked(d, PX / 2, dp(y + 10), hint, font(REG, sp(15)), INK_SOFT)
 
-    y += card_h + 40 * S
-    foot = "Local network only · no cloud · v1.0"
-    tw = d.textlength(foot, font=font(BOLD, 10.5 * S))
-    d.text(((W - tw) / 2, y), foot, font=font(BOLD, 10.5 * S), fill=FAINT)
+    # ---- router + credit (bottom anchored, as the layout does) -------------
+    router_cy = 24 + content_h - 22 - 19 - 22 - 16 + 8
+    credit_cy = 24 + content_h - 22 - 19 / 2
 
-    img.convert("RGB").save(path, quality=95)
-    print("wrote", path, img.size)
+    dot_r = dp(3)
+    label = "Router 192.168.18.1 \u00b7 connected"
+    f_small = font(REG, sp(12.5))
+    rw = text_w(d, label, f_small)
+    group_w = dot_r * 2 + dp(7) + rw
+    gx = PX / 2 - group_w / 2
+    d.ellipse([gx, dp(router_cy) - dot_r, gx + dot_r * 2, dp(router_cy) + dot_r],
+              fill=accent)
+    draw_tracked(d, gx + dot_r * 2 + dp(7), dp(router_cy), label, f_small,
+                 INK_FAINT, anchor_mid=False)
+
+    draw_tracked(d, PX / 2, dp(credit_cy), "Made by Rao Qasim",
+                 font(REG, sp(15)), INK, tracking=sp(15) * 0.04)
+
+    # ---- system chrome ----------------------------------------------------
+    status_f = font(BOLD, sp(11.5))
+    draw_tracked(d, dp(30), dp(13), "9:41", status_f, INK,
+                 tracking=sp(11.5) * 0.02, anchor_mid=False)
+    for i in range(4):
+        bx = dp(318 + 3) - i * dp(4.6)
+        bh = dp(4.2 + i * 1.9)
+        d.rectangle([bx, dp(17) - bh, bx + dp(2.6), dp(17)], fill=INK)
+    d.rounded_rectangle([dp(334), dp(9.6), dp(352), dp(17)],
+                        radius=dp(2.2), outline=INK, width=max(1, int(dp(1))))
+    d.rectangle([dp(335.5), dp(11.1), dp(335.5) + dp(12), dp(15.6)], fill=INK)
+    d.rectangle([dp(352.6), dp(12.2), dp(353.6), dp(14.6)], fill=INK)
+
+    d.rounded_rectangle([PX / 2 - dp(52), PY - dp(10), PX / 2 + dp(52), PY - dp(6)],
+                        radius=dp(2), fill=(21, 20, 15, 60))
+
+    return img.convert("RGB").resize((W, H), Image.LANCZOS)
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    for blocked, name in ((False, "preview-allowed.png"), (True, "preview-blocked.png")):
+        path = os.path.join(OUT, name)
+        screen(blocked).save(path, optimize=True)
+        print("wrote", path)
 
 
 if __name__ == "__main__":
-    os.makedirs(OUT, exist_ok=True)
-    render("allowed", os.path.join(OUT, "preview-allowed.png"))
-    render("blocked", os.path.join(OUT, "preview-blocked.png"))
+    main()

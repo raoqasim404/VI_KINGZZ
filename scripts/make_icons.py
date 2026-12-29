@@ -1,96 +1,85 @@
 #!/usr/bin/env python3
-"""Renders the legacy launcher PNGs (API 24/25 have no adaptive icons)."""
-import math
+"""Renders the legacy launcher PNGs (API 24/25 have no adaptive icons).
+
+The mark matches res/drawable/ic_launcher_fg.xml exactly: a white shield on a
+flat green plate, with three green Wi-Fi arcs punched through the shield. Same
+geometry, same colours, so the round icon, the legacy icon and the adaptive
+icon are visibly one family.
+"""
 import os
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "app", "src", "main", "res")
 SIZES = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
-S = 4  # supersample factor on the 108-unit master
+S = 8  # supersample factor on the 108-unit master
 
-VIOLET = (124, 92, 255)
-VIOLET_DEEP = (86, 48, 216)
-MINT = (43, 232, 196)
+GREEN = (23, 163, 74)
+WHITE = (255, 255, 255)
 
+# Shield outline, in the 108x108 viewport of ic_launcher_fg.xml.
+SHIELD = [
+    (54.0, 24.9), (80.2, 35.2), (80.2, 55.1),
+    (79.2, 62.2), (76.3, 68.9), (71.7, 74.4),
+    (66.5, 79.3), (60.6, 84.1), (54.0, 88.9),
+    (47.4, 84.1), (41.5, 79.3), (36.3, 74.4),
+    (31.7, 68.9), (28.8, 62.2), (27.8, 55.1),
+    (27.8, 35.2),
+]
 
-def bez(p0, p1, p2, p3, n=24):
-    pts = []
-    for i in range(n + 1):
-        t = i / n
-        u = 1 - t
-        x = u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0]
-        y = u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1]
-        pts.append((x, y))
-    return pts
-
-
-def shield_polygon(scale, ox=0.0, oy=0.0):
-    pts = [(54, 22), (82.5, 33.2), (82.5, 54.8)]
-    pts += bez((82.5, 54.8), (82.5, 72.6), (71.4, 86.2), (54, 91.6))[1:]
-    pts += bez((54, 91.6), (36.6, 86.2), (25.5, 72.6), (25.5, 54.8))[1:]
-    pts += [(25.5, 33.2)]
-    return [((x * scale) + ox, (y * scale) + oy) for x, y in pts]
+# (centre, radius) of the three Wi-Fi arcs, as used by the vector.
+ARCS = [
+    ((54.0, 55.0), 19.2, 202.0, 136.0),
+    ((54.0, 55.0), 11.2, 202.0, 136.0),
+]
 
 
-def master(size=108 * S):
-    scale = size / 108.0
+def scaled(pts, k):
+    return [(x * k, y * k) for x, y in pts]
+
+
+def draw_mark(size, plate_radius_ratio=0.235):
+    """108-unit master rendered at `size`, plate = rounded square."""
+    k = size / 108.0
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
 
-    # vertical gradient plate
-    grad = Image.new("RGB", (1, size))
-    gd = ImageDraw.Draw(grad)
-    for y in range(size):
-        t = y / (size - 1)
-        gd.point((0, y), tuple(int(a + (b - a) * t) for a, b in zip(VIOLET, VIOLET_DEEP)))
-    grad = grad.resize((size, size))
-
-    # radial glow in the upper-left
-    glow = Image.radial_gradient("L").resize((size, size))
-    glow = Image.eval(glow, lambda v: max(0, 150 - v))
-    glow_layer = Image.new("RGB", (size, size), MINT)
-    plate = Image.composite(glow_layer, grad, glow.point(lambda v: v // 3))
-
-    mask = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        [0, 0, size - 1, size - 1], radius=int(size * 0.235), fill=255)
-    img.paste(plate, (0, 0), mask)
+    plate = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    ImageDraw.Draw(plate).rounded_rectangle(
+        [0, 0, size - 1, size - 1], radius=int(size * plate_radius_ratio), fill=GREEN)
+    img.alpha_composite(plate)
 
     d = ImageDraw.Draw(img)
-    d.polygon(shield_polygon(scale), fill=(255, 255, 255, 255))
+    d.polygon(scaled(SHIELD, k), fill=WHITE)
 
-    # wifi glyph inside the shield, in violet
-    ink = (86, 48, 216, 255)
-    w = max(2, int(3.6 * scale))
-    for r, cy in ((15.0, 57.0), (8.5, 57.0)):
-        d.arc([int((54 - r) * scale), int((cy - r * 0.86) * scale),
-               int((54 + r) * scale), int((cy + r * 0.86) * scale)],
-              204, 336, fill=ink, width=w)
-    rr = 3.6 * scale
-    cx, cy = 54 * scale, 71.0 * scale
-    d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=ink)
+    stroke = max(1, int(round(4.4 * k)))
+    for (cx, cy), r, start, extent in ARCS:
+        box = [(cx - r) * k, (cy - r) * k, (cx + r) * k, (cy + r) * k]
+        d.arc(box, start, start + extent, fill=GREEN, width=stroke)
+
+    dot_r = 4.1 * k
+    cx, cy = 54.0 * k, 69.4 * k
+    d.ellipse([cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r], fill=GREEN)
     return img
 
 
-def render(out_dir, px, round_icon):
-    m = master()
-    img = m.resize((px, px), Image.LANCZOS)
-    if round_icon:
-        mask = Image.new("L", (px, px), 0)
-        ImageDraw.Draw(mask).ellipse([0, 0, px - 1, px - 1], fill=255)
-        mask = mask.filter(ImageFilter.GaussianBlur(px * 0.004))
-        img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", (px, px), 0), mask))
-    os.makedirs(out_dir, exist_ok=True)
-    return img
+def circular(img):
+    size = img.size[0]
+    mask = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, size - 1, size - 1], fill=255)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(img, (0, 0), mask)
+    return out
 
 
 def main():
-    for bucket, px in SIZES.items():
-        d = os.path.join(RES, "mipmap-" + bucket)
-        render(d, px, False).save(os.path.join(d, "ic_launcher.png"))
-        render(d, px, True).save(os.path.join(d, "ic_launcher_round.png"))
-        print("wrote", d, px)
+    for density, px in SIZES.items():
+        folder = os.path.join(RES, "mipmap-" + density)
+        os.makedirs(folder, exist_ok=True)
+        square = draw_mark(px * S).resize((px, px), Image.LANCZOS)
+        square.save(os.path.join(folder, "ic_launcher.png"), optimize=True)
+        circular(square).save(os.path.join(folder, "ic_launcher_round.png"), optimize=True)
+        print("wrote", folder, px)
 
 
 if __name__ == "__main__":

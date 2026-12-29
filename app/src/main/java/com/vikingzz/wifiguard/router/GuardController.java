@@ -220,6 +220,16 @@ public final class GuardController {
                     throw new RouterException(RouterException.Kind.ROUTER_STATE,
                             "The router did not switch MAC filtering on");
                 }
+                if (f.whitelist) {
+                    // Safety interlock: this firmware answered the switch by
+                    // going into allow-list mode, which would cut off every
+                    // device that is not listed. Put it straight back.
+                    c.setFilterMode(false, false, f.token);
+                    prefs.setWeEnabledFilter(false);
+                    throw new RouterException(RouterException.Kind.UNSUPPORTED,
+                            "This router only offers \"allow only listed devices\" filtering, "
+                                    + "which would cut off other devices too. Nothing was changed.");
+                }
             } else if (f.whitelist) {
                 throw new RouterException(RouterException.Kind.ROUTER_STATE,
                         "The router is in \"allow only listed\" mode. Switch it to "

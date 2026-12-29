@@ -73,9 +73,7 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
 
     private View buildUi() {
         FrameLayout root = new FrameLayout(this);
-        root.addView(new com.vikingzz.wifiguard.ui.views.AuroraView(this),
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setBackgroundColor(Ui.BG);
 
         page = new ScrollView(this);
         page.setFillViewport(true);
@@ -124,7 +122,7 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
         logCard.addView(logHead, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         logCard.addView(Ui.spacer(this, 8));
-        logView = Ui.text(this, "", 10f, 0xFFB9B3D0, Ui.mono());
+        logView = Ui.text(this, "", 10.5f, Ui.INK_SOFT, Ui.mono());
         logView.setLineSpacing(Ui.dp(this, 2), 1f);
         logView.setTextIsSelectable(true);
         logCard.addView(logView);
@@ -245,14 +243,14 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
 
     private View forgetCard() {
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.solid(0x1AFF4767, Ui.dp(this, 20)));
+        card.setBackground(Ui.solid(Ui.RED_WASH, Ui.dp(this, 20)));
         int p = Ui.dpi(this, 15);
         card.setPadding(p, p, p, p);
-        card.addView(Ui.text(this, "Forget router & device", 13.5f, Ui.TEXT, Ui.medium()));
+        card.addView(Ui.text(this, "Forget router & device", 13.5f, Ui.RED_DEEP, Ui.medium()));
         card.addView(Ui.spacer(this, 4));
         TextView hint = Ui.text(this,
                 "Deletes the saved password and the chosen device. The router settings stay as they are.",
-                11f, 0xFFE0A7B4, Ui.regular());
+                11f, Ui.INK_SOFT, Ui.regular());
         hint.setLineSpacing(Ui.dp(this, 2), 1f);
         card.addView(hint);
         card.setOnClickListener(new View.OnClickListener() {
@@ -267,7 +265,7 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
     private View smallButton(String label, final Runnable action) {
         TextView t = Ui.text(this, label, 11.5f, Ui.TEXT, Ui.medium());
         t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.pill(0x1FFFFFFF, 0x22FFFFFF));
+        t.setBackground(Ui.pill(Ui.WASH, Ui.HAIR));
         t.setPadding(Ui.dpi(this, 16), Ui.dpi(this, 9), Ui.dpi(this, 16), Ui.dpi(this, 9));
         t.setOnClickListener(new View.OnClickListener() {
             @Override

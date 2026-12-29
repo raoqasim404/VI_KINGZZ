@@ -16,24 +16,57 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Design tokens + tiny view factory. Keeping the whole visual language in one
- * file keeps the screens readable and consistent.
+ * One palette, one type scale, one set of shapes.
+ *
+ * The app is deliberately light: warm paper white, near-black ink, and a single
+ * saturated colour that only ever means state (green = allowed, red = blocked).
+ * No gradients, no purple, no decorative chrome.
  */
 public final class Ui {
 
-    public static final int BG_TOP = 0xFF07060E;
-    public static final int BG_BOTTOM = 0xFF141026;
+    /** Warm paper white - the canvas, and most of the screen. */
+    public static final int BG = 0xFFFBFAF7;
+    /** Pure white for cards sitting on the canvas. */
+    public static final int SURFACE = 0xFFFFFFFF;
+    /** Near-black with a warm cast, for all body text. */
+    public static final int INK = 0xFF15140F;
+    /** Secondary text. */
+    public static final int INK_SOFT = 0xFF6B675C;
+    /** Tertiary text, metalabels. */
+    public static final int INK_FAINT = 0xFFA8A399;
+    /** Hairline rules and outlines. */
+    public static final int HAIR = 0xFFE6E2D8;
+    /** Subtle fill for inputs / chips. */
+    public static final int WASH = 0xFFF3F1EA;
 
-    public static final int VIOLET = 0xFF7C5CFF;
-    public static final int MINT = 0xFF2BE8C4;
-    public static final int DANGER = 0xFFFF4767;
-    public static final int AMBER = 0xFFFFB020;
+    public static final int GREEN = 0xFF17A34A;
+    public static final int GREEN_DEEP = 0xFF0E7A37;
+    public static final int GREEN_WASH = 0xFFE8F5EC;
 
-    public static final int TEXT = 0xFFF4F2FF;
-    public static final int DIM = 0xFF9B96B8;
-    public static final int FAINT = 0xFF6A6585;
+    public static final int RED = 0xFFD92D20;
+    public static final int RED_DEEP = 0xFFA81E13;
+    public static final int RED_WASH = 0xFFFBEAE7;
 
-    private static Typeface BLACK;
+    public static final int AMBER = 0xFFB45309;
+
+    // Names the secondary screens were written against. They now all resolve to
+    // the light palette above, so nothing on screen can drift back to the old look.
+    /** @deprecated use {@link #INK} */
+    public static final int TEXT = INK;
+    /** @deprecated use {@link #INK_SOFT} */
+    public static final int DIM = INK_SOFT;
+    /** @deprecated use {@link #INK_FAINT} */
+    public static final int FAINT = INK_FAINT;
+    /** @deprecated use {@link #BG} */
+    public static final int BG_TOP = BG;
+    /** @deprecated use {@link #GREEN} */
+    public static final int MINT = GREEN;
+    /** @deprecated use {@link #GREEN} */
+    public static final int VIOLET = GREEN;
+    /** @deprecated use {@link #RED} */
+    public static final int DANGER = RED;
+
+    private static Typeface BOLD;
     private static Typeface MEDIUM;
     private static Typeface REGULAR;
     private static Typeface MONO;
@@ -52,18 +85,13 @@ public final class Ui {
         return Math.round(dp(c, v));
     }
 
-    public static int sp(Context c, float v) {
-        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v,
-                c.getResources().getDisplayMetrics()));
-    }
+    // -------------------------------------------------------------- type
 
-    // ------------------------------------------------------------ type
-
-    public static Typeface black() {
-        if (BLACK == null) {
-            BLACK = Typeface.create("sans-serif-black", Typeface.NORMAL);
+    public static Typeface bold() {
+        if (BOLD == null) {
+            BOLD = Typeface.create("sans-serif", Typeface.BOLD);
         }
-        return BLACK;
+        return BOLD;
     }
 
     public static Typeface medium() {
@@ -87,7 +115,7 @@ public final class Ui {
         return MONO;
     }
 
-    // ------------------------------------------------------------ drawables
+    // --------------------------------------------------------- drawables
 
     public static GradientDrawable solid(int color, float radiusPx) {
         GradientDrawable d = new GradientDrawable();
@@ -97,72 +125,69 @@ public final class Ui {
         return d;
     }
 
-    public static GradientDrawable oval(int color) {
-        GradientDrawable d = new GradientDrawable();
+    public static GradientDrawable oval(int color) {        GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(color);
         return d;
     }
 
-    /** The frosted panel used for every card. */
-    public static Drawable card(Context c) {
-        GradientDrawable d = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0x1AFFFFFF, 0x0AFFFFFF});
-        d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(dp(c, 22));
-        d.setStroke(Math.max(1, dpi(c, 1)), 0x22FFFFFF);
-        return new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), d, null);
-    }
-
-    public static Drawable cardFlat(Context c) {
-        GradientDrawable d = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{0x16FFFFFF, 0x08FFFFFF});
-        d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(dp(c, 22));
-        d.setStroke(Math.max(1, dpi(c, 1)), 0x1FFFFFFF);
-        return d;
-    }
-
-    public static Drawable pill(int fill, int stroke) {
+    public static GradientDrawable pill(int fill, int strokeColor) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
         d.setColor(fill);
         d.setCornerRadius(999);
-        if (stroke != 0) {
-            d.setStroke(1, stroke);
+        if (strokeColor != 0) {
+            d.setStroke(1, strokeColor);
         }
         return d;
     }
 
-    public static Drawable circularButton(Context c) {
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(0x14FFFFFF);
-        d.setStroke(Math.max(1, dpi(c, 1)), 0x22FFFFFF);
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), d, null);
-    }
-
-    /** Filled accent button (CTA). */
-    public static Drawable primaryButton(Context c, int from, int to) {
-        GradientDrawable d = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT, new int[]{from, to});
-        d.setShape(GradientDrawable.RECTANGLE);
-        d.setCornerRadius(dp(c, 18));
-        return new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), d, null);
-    }
-
-    public static Drawable inputBackground(Context c) {
+    /** White card on paper: hairline outline, no shadow, generous radius. */
+    public static Drawable card(Context c) {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
-        d.setColor(0x14FFFFFF);
-        d.setCornerRadius(dp(c, 16));
-        d.setStroke(Math.max(1, dpi(c, 1)), 0x26FFFFFF);
+        d.setColor(SURFACE);
+        d.setCornerRadius(dp(c, 20));
+        d.setStroke(Math.max(1, dpi(c, 1)), HAIR);
+        return new RippleDrawable(ColorStateList.valueOf(0x14000000), d, null);
+    }
+
+    public static Drawable cardFlat(Context c) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(SURFACE);
+        d.setCornerRadius(dp(c, 20));
+        d.setStroke(Math.max(1, dpi(c, 1)), HAIR);
         return d;
     }
 
-    // ------------------------------------------------------------ widgets
+    /** Circular icon button: white fill, hairline ring, ink glyph. */
+    public static Drawable iconButton(Context c) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(SURFACE);
+        d.setStroke(Math.max(1, dpi(c, 1)), HAIR);
+        return new RippleDrawable(ColorStateList.valueOf(0x14000000), d, null);
+    }
+
+    public static Drawable primaryButton(Context c, int fill) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(fill);
+        d.setCornerRadius(dp(c, 16));
+        return new RippleDrawable(ColorStateList.valueOf(0x22000000), d, null);
+    }
+
+    public static Drawable input(Context c) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(WASH);
+        d.setCornerRadius(dp(c, 14));
+        d.setStroke(Math.max(1, dpi(c, 1)), HAIR);
+        return d;
+    }
+
+    // ----------------------------------------------------------- widgets
 
     public static TextView text(Context c, CharSequence s, float sizeSp, int color, Typeface tf) {
         TextView t = new TextView(c);
@@ -174,16 +199,24 @@ public final class Ui {
         return t;
     }
 
-    public static TextView headline(Context c, CharSequence s, float sizeSp) {
-        TextView t = text(c, s, sizeSp, TEXT, black());
-        t.setLetterSpacing(-0.02f);
+    /** The one big number/name on a screen. */
+    public static TextView display(Context c, CharSequence s, float sizeSp) {
+        TextView t = text(c, s, sizeSp, INK, bold());
+        t.setLetterSpacing(-0.015f);
         return t;
     }
 
+    /** Small uppercase metalabel. */
     public static TextView label(Context c, CharSequence s) {
-        TextView t = text(c, s, 11f, FAINT, medium());
+        TextView t = text(c, s, 10.5f, INK_FAINT, medium());
         t.setAllCaps(true);
-        t.setLetterSpacing(0.16f);
+        t.setLetterSpacing(0.18f);
+        return t;
+    }
+
+    public static TextView body(Context c, CharSequence s) {
+        TextView t = text(c, s, 13f, INK_SOFT, regular());
+        t.setLineSpacing(dp(c, 3f), 1f);
         return t;
     }
 
@@ -200,8 +233,7 @@ public final class Ui {
     public static View dot(Context c, int color, float sizeDp) {
         View v = new View(c);
         int px = dpi(c, sizeDp);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px, px);
-        v.setLayoutParams(lp);
+        v.setLayoutParams(new LinearLayout.LayoutParams(px, px));
         v.setBackground(oval(color));
         return v;
     }
@@ -238,21 +270,40 @@ public final class Ui {
         return v;
     }
 
+    /** A 1dp rule. */
+    public static View rule(Context c) {
+        View v = new View(c);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dpi(c, 1)));
+        v.setLayoutParams(lp);
+        v.setBackgroundColor(HAIR);
+        return v;
+    }
+
+    /** Large screen title used by the secondary screens. */
+    public static TextView headline(Context c, CharSequence s, float sizeSp) {
+        TextView t = display(c, s, sizeSp);
+        t.setLineSpacing(dp(c, 4f), 1f);
+        return t;
+    }
+
+    /** @deprecated use {@link #bold()} */
+    public static Typeface black() {
+        return bold();
+    }
+
+    /** @deprecated use {@link #input(Context)} */
+    public static Drawable inputBackground(Context c) {
+        return input(c);
+    }
+
+    /** @deprecated keep the two-colour call shape; the fill wins, shade ignored. */
+    public static Drawable primaryButton(Context c, int fill, int shade) {
+        return primaryButton(c, fill);
+    }
+
     public static int alpha(int color, float a) {
-        int al = Math.round(Color.alpha(color) * a);
-        return Color.argb(clamp(al), Color.red(color), Color.green(color), Color.blue(color));
-    }
-
-    public static int mix(int a, int b, float t) {
-        float u = Math.max(0f, Math.min(1f, t));
-        return Color.argb(
-                Math.round(Color.alpha(a) + (Color.alpha(b) - Color.alpha(a)) * u),
-                Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * u),
-                Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * u),
-                Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * u));
-    }
-
-    private static int clamp(int v) {
-        return v < 0 ? 0 : (v > 255 ? 255 : v);
+        int al = Math.round(Color.alpha(color) * Math.max(0f, Math.min(1f, a)));
+        return Color.argb(al, Color.red(color), Color.green(color), Color.blue(color));
     }
 }

@@ -3,6 +3,7 @@ package com.vikingzz.wifiguard.ui;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,33 +14,34 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.vikingzz.wifiguard.R;
+import com.vikingzz.wifiguard.core.Bg;
 import com.vikingzz.wifiguard.core.GuardApp;
-import com.vikingzz.wifiguard.core.Prefs;
 import com.vikingzz.wifiguard.router.GuardController;
 import com.vikingzz.wifiguard.router.RouterException;
-import com.vikingzz.wifiguard.ui.views.AuroraView;
 import com.vikingzz.wifiguard.ui.views.PowerOrb;
 
 import java.util.Locale;
 
 /**
- * One screen: the orb, the device, the router. Everything else is one tap away.
+ * The whole app: one device, one button, one state word.
+ *
+ * Green = the device can use the Wi-Fi. Red = it is blocked. The rest of the
+ * screen is paper.
  */
 public final class HomeActivity extends Activity {
 
+    /** Deliberately dark, neutral "working / unknown" colour. */
+    private static final int NEUTRAL = 0xFF2E2C25;
+
     private PowerOrb orb;
-    private TextView stateLabel;
-    private TextView stateHint;
     private TextView deviceName;
     private TextView deviceMeta;
-    private TextView deviceStatus;
-    private TextView routerValue;
-    private TextView routerState;
-    private View deviceDot;
-    private LinearLayout errorCard;
-    private TextView errorTitle;
-    private TextView errorBody;
-    private LinearLayout deviceCard;
+    private TextView stateLabel;
+    private TextView hintLabel;
+    private TextView detailsLink;
+    private TextView routerText;
+    private View routerDot;
+    private View refreshButton;
 
     private boolean busy;
     private GuardController.Status last;
@@ -48,19 +50,12 @@ public final class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Ui.BG_TOP);
-        getWindow().setNavigationBarColor(Ui.BG_TOP);
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
         setContentView(buildUi());
 
-        Prefs prefs = GuardApp.prefs();
-        if (prefs.requireUnlock() && UnlockGate.available(this) && !unlockedOnce) {
-            UnlockGate.prompt(this, new Runnable() {
-                @Override
-                public void run() {
-                    unlockedOnce = true;
-                    refresh();
-                }
-            });
+        if (needsUnlock()) {
+            askToUnlock();
         } else {
             unlockedOnce = true;
         }
@@ -70,32 +65,29 @@ public final class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (!GuardApp.prefs().hasCredentials()) {
-            renderSetupNeeded();
+            renderNeedSetup();
             return;
         }
-        if (!GuardApp.prefs().hasTarget()) {
-            startActivity(new Intent(this, DevicePickerActivity.class));
+        if (needsUnlock() && !unlockedOnce) {
+            renderLocked();
+            askToUnlock();
             return;
         }
         refresh();
     }
 
-    /** First run: nothing configured yet, but never trap the user in a loop. */
-    private void renderSetupNeeded() {
-        busy = false;
-        orb.setBusy(false);
-        orb.setAccent(Ui.VIOLET);
-        stateLabel.setText("SET UP");
-        stateLabel.setTextColor(Ui.VIOLET);
-        stateHint.setText("Tap the orb to sign in to your router once.");
-        deviceName.setText(GuardApp.prefs().targetName());
-        deviceMeta.setText("not connected yet");
-        deviceStatus.setText("offline");
-        deviceStatus.setTextColor(Ui.FAINT);
-        deviceDot.setBackground(Ui.oval(Ui.FAINT));
-        routerState.setText("NOT SET");
-        routerState.setTextColor(Ui.FAINT);
-        errorCard.setVisibility(View.GONE);
+    private boolean needsUnlock() {
+        return GuardApp.prefs().requireUnlock() && UnlockGate.available(this);
+    }
+
+    private void askToUnlock() {
+        UnlockGate.prompt(this, new Runnable() {
+            @Override
+            public void run() {
+                unlockedOnce = true;
+                refresh();
+            }
+        });
     }
 
     @Override
@@ -107,59 +99,43 @@ public final class HomeActivity extends Activity {
     // ------------------------------------------------------------------- ui
 
     private View buildUi() {
-        final FrameLayout root = new FrameLayout(this);
-        root.addView(new AuroraView(this),
-                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT));
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.BG);
 
         LinearLayout col = Ui.column(this);
-        int pad = Ui.dpi(this, 20);
-        col.setPadding(pad, Ui.dpi(this, 20), pad, Ui.dpi(this, 28));
+        col.setBackgroundColor(Ui.BG);
+        int padH = Ui.dpi(this, 26);
+        col.setPadding(padH, Ui.dpi(this, 16), padH, Ui.dpi(this, 22));
 
         // ---- header -------------------------------------------------------
         LinearLayout header = Ui.row(this);
-        header.addView(Ui.icon(this, R.drawable.ic_shield, Ui.VIOLET, 18));
-        TextView brand = Ui.text(this, "VI KINGZZ", 11f, Ui.DIM, Ui.black());
-        brand.setLetterSpacing(0.26f);
-        LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        brandLp.leftMargin = Ui.dpi(this, 9);
-        header.addView(brand, brandLp);
+        TextView brand = Ui.label(this, "VI KINGZZ");
+        brand.setTextColor(Ui.INK);
+        brand.setLetterSpacing(0.28f);
+        header.addView(brand);
         header.addView(Ui.flexible(this));
-        header.addView(iconButton(R.drawable.ic_refresh, "Refresh", new Runnable() {
-            @Override
-            public void run() {
-                refresh();
-            }
-        }));
-        header.addView(iconButton(R.drawable.ic_sliders, "Settings", new Runnable() {
-            @Override
-            public void run() {
-                startActivity(new Intent(HomeActivity.this, DiagnosticsActivity.class));
-            }
-        }));
-        col.addView(header, matchWrap());
+        header.addView(refreshButton());
+        col.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dpi(this, 44)));
 
-        // ---- title --------------------------------------------------------
-        col.addView(Ui.spacer(this, 22));
-        TextView title = Ui.headline(this, "Wi-Fi Guard", 30f);
-        col.addView(title);
-        col.addView(Ui.spacer(this, 6));
-        TextView sub = Ui.text(this, "Cut one device off your Wi-Fi. Tap on, tap off.",
-                13f, Ui.DIM, Ui.regular());
-        sub.setLineSpacing(Ui.dp(this, 3), 1f);
-        col.addView(sub);
+        col.addView(flexSpace(1f));
 
-        // ---- orb ----------------------------------------------------------
-        col.addView(Ui.spacer(this, 14));
+        // ---- device -------------------------------------------------------
+        deviceName = Ui.display(this, "OPPO F7", 34f);
+        deviceName.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.addView(deviceName, matchWrap());
+
+        col.addView(Ui.spacer(this, 7));
+        deviceMeta = Ui.text(this, "", 13.5f, Ui.INK_FAINT, Ui.regular());
+        deviceMeta.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.addView(deviceMeta, matchWrap());
+
+        // ---- the button ---------------------------------------------------
+        col.addView(Ui.spacer(this, 24));
         orb = new PowerOrb(this);
-        LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(
-                Ui.dpi(this, 248), Ui.dpi(this, 248));
+        orb.setAccent(NEUTRAL);
+        int orbSize = Math.min(Ui.dpi(this, 252), (int) (screenHeightDp() * 0.40f));
+        LinearLayout.LayoutParams orbLp = new LinearLayout.LayoutParams(orbSize, orbSize);
         orbLp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(orb, orbLp);
         orb.setOnClickListener(new View.OnClickListener() {
@@ -168,145 +144,109 @@ public final class HomeActivity extends Activity {
                 onOrbTap();
             }
         });
+        orb.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                openSettings();
+                return true;
+            }
+        });
 
-        stateLabel = Ui.text(this, "CHECKING", 15f, Ui.VIOLET, Ui.black());
-        stateLabel.setLetterSpacing(0.22f);
+        // ---- state --------------------------------------------------------
+        col.addView(Ui.spacer(this, 20));
+        stateLabel = Ui.text(this, "CHECKING", 22f, NEUTRAL, Ui.bold());
+        stateLabel.setLetterSpacing(0.16f);
         stateLabel.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(stateLabel, matchWrap());
 
-        col.addView(Ui.spacer(this, 5));
-        stateHint = Ui.text(this, "Looking at your network…", 12.5f, Ui.DIM, Ui.regular());
-        stateHint.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.addView(stateHint, matchWrap());
+        col.addView(Ui.spacer(this, 7));
+        hintLabel = Ui.text(this, "Looking at your router…", 15f, Ui.INK_SOFT, Ui.regular());
+        hintLabel.setGravity(Gravity.CENTER_HORIZONTAL);
+        hintLabel.setLineSpacing(Ui.dp(this, 2f), 1f);
+        col.addView(hintLabel, matchWrap());
 
-        // ---- device card ---------------------------------------------------
-        col.addView(Ui.spacer(this, 20));
-        deviceCard = card();
-        LinearLayout deviceRow = Ui.row(this);
-        TextView avatar = Ui.text(this, "O", 17f, 0xFFFFFFFF, Ui.black());
-        avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(Ui.oval(0x33FFFFFF));
-        deviceRow.addView(avatar, new LinearLayout.LayoutParams(
-                Ui.dpi(this, 44), Ui.dpi(this, 44)));
-
-        LinearLayout names = Ui.column(this);
-        deviceName = Ui.text(this, "OPPO-F7", 16f, Ui.TEXT, Ui.medium());
-        deviceMeta = Ui.text(this, "not seen yet", 11.5f, Ui.FAINT, Ui.regular());
-        names.addView(deviceName);
-        names.addView(Ui.spacer(this, 3));
-        names.addView(deviceMeta);
-        LinearLayout.LayoutParams namesLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        namesLp.leftMargin = Ui.dpi(this, 13);
-        deviceRow.addView(names, namesLp);
-
-        deviceDot = Ui.dot(this, Ui.FAINT, 7);
-        deviceRow.addView(deviceDot);
-        deviceStatus = Ui.text(this, "—", 10f, Ui.FAINT, Ui.medium());
-        deviceStatus.setAllCaps(true);
-        deviceStatus.setLetterSpacing(0.1f);
-        LinearLayout.LayoutParams dsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dsLp.leftMargin = Ui.dpi(this, 6);
-        deviceRow.addView(deviceStatus, dsLp);
-
-        deviceCard.addView(deviceRow, matchWrap());
-        deviceCard.setOnClickListener(new View.OnClickListener() {
+        detailsLink = Ui.text(this, "Show details", 13f, Ui.INK_SOFT, Ui.medium());
+        detailsLink.setGravity(Gravity.CENTER_HORIZONTAL);
+        detailsLink.setPadding(0, Ui.dpi(this, 12), 0, 0);
+        detailsLink.setVisibility(View.GONE);
+        detailsLink.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(HomeActivity.this, DevicePickerActivity.class));
+                openSettings();
             }
         });
-        col.addView(deviceCard);
+        col.addView(detailsLink, matchWrap());
 
-        // ---- router card ---------------------------------------------------
-        col.addView(Ui.spacer(this, 12));
-        LinearLayout routerCard = card();
+        col.addView(flexSpace(1.25f));
+
+        // ---- router + credit ----------------------------------------------
         LinearLayout routerRow = Ui.row(this);
-        ImageView wifi = Ui.icon(this, R.drawable.ic_wifi, Ui.MINT, 19);
-        routerRow.addView(wifi);
-        LinearLayout rtext = Ui.column(this);
-        TextView rlabel = Ui.label(this, "Router");
-        routerValue = Ui.text(this, GuardApp.prefs().host(), 13.5f, Ui.TEXT, Ui.medium());
-        rtext.addView(rlabel);
-        rtext.addView(Ui.spacer(this, 3));
-        rtext.addView(routerValue);
-        LinearLayout.LayoutParams rtextLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rtextLp.leftMargin = Ui.dpi(this, 13);
-        routerRow.addView(rtext, rtextLp);
+        routerRow.setGravity(Gravity.CENTER);
+        routerDot = Ui.dot(this, Ui.INK_FAINT, 6);
+        routerRow.addView(routerDot);
+        routerText = Ui.text(this, "Router", 12.5f, Ui.INK_FAINT, Ui.medium());
+        routerText.setLetterSpacing(0.04f);
+        LinearLayout.LayoutParams rtLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rtLp.leftMargin = Ui.dpi(this, 7);
+        routerRow.addView(routerText, rtLp);
+        col.addView(routerRow, matchWrap());
 
-        routerState = Ui.text(this, "CHECKING", 9.5f, Ui.DIM, Ui.black());
-        routerState.setLetterSpacing(0.12f);
-        routerState.setBackground(Ui.pill(0x14FFFFFF, 0x22FFFFFF));
-        routerState.setPadding(Ui.dpi(this, 9), Ui.dpi(this, 5),
-                Ui.dpi(this, 9), Ui.dpi(this, 5));
-        routerRow.addView(routerState);
-
-        routerCard.addView(routerRow, matchWrap());
-        routerCard.setOnClickListener(new View.OnClickListener() {
+        col.addView(Ui.spacer(this, 22));
+        TextView credit = Ui.text(this, "Made by Rao Qasim", 15f, Ui.INK, Ui.medium());
+        credit.setLetterSpacing(0.04f);
+        credit.setGravity(Gravity.CENTER_HORIZONTAL);
+        credit.setOnLongClickListener(new View.OnLongClickListener() {
             @Override
-            public void onClick(View v) {
-                startActivity(new Intent(HomeActivity.this, DiagnosticsActivity.class));
+            public boolean onLongClick(View v) {
+                openSettings();
+                return true;
             }
         });
-        col.addView(routerCard);
+        col.addView(credit, matchWrap());
 
-        // ---- error card ----------------------------------------------------
-        col.addView(Ui.spacer(this, 12));
-        errorCard = card();
-        errorCard.setBackground(Ui.solid(0x1AFF4767, Ui.dp(this, 20)));
-        LinearLayout errRow = Ui.row(this);
-        errRow.setGravity(Gravity.TOP);
-        ImageView warn = Ui.icon(this, R.drawable.ic_alert, Ui.DANGER, 18);
-        errRow.addView(warn);
-        LinearLayout errText = Ui.column(this);
-        errorTitle = Ui.text(this, "", 13.5f, Ui.TEXT, Ui.medium());
-        errorBody = Ui.text(this, "", 11.5f, 0xFFE0A7B4, Ui.regular());
-        errorBody.setLineSpacing(Ui.dp(this, 2), 1f);
-        errText.addView(errorTitle);
-        errText.addView(Ui.spacer(this, 4));
-        errText.addView(errorBody);
-        LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        errLp.leftMargin = Ui.dpi(this, 11);
-        errRow.addView(errText, errLp);
-        errorCard.addView(errRow, matchWrap());
-        errorCard.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(HomeActivity.this, DiagnosticsActivity.class));
-            }
-        });
-        errorCard.setVisibility(View.GONE);
-        col.addView(errorCard);
-
-        // ---- footer --------------------------------------------------------
-        col.addView(Ui.spacer(this, 20));
-        TextView footer = Ui.text(this, "Local network only · no cloud · v" + versionName(),
-                10.5f, Ui.FAINT, Ui.medium());
-        footer.setLetterSpacing(0.06f);
-        footer.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.addView(footer, matchWrap());
-
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.addView(col, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(scroll, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return root;
     }
 
-    private LinearLayout card() {
-        LinearLayout l = Ui.column(this);
-        l.setBackground(Ui.card(this));
-        int p = Ui.dpi(this, 15);
-        l.setPadding(p, p, p, p);
-        l.setClickable(true);
-        l.setFocusable(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        l.setLayoutParams(lp);
-        return l;
+    private View refreshButton() {
+        FrameLayout holder = new FrameLayout(this);
+        int size = Ui.dpi(this, 44);
+        holder.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        holder.setBackground(Ui.iconButton(this));
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(R.drawable.ic_refresh);
+        iv.setColorFilter(Ui.INK);
+        int inner = Ui.dpi(this, 17);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(inner, inner);
+        lp.gravity = Gravity.CENTER;
+        holder.addView(iv, lp);
+        holder.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refresh();
+            }
+        });
+        holder.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                openSettings();
+                return true;
+            }
+        });
+        refreshButton = holder;
+        return holder;
+    }
+
+    private void openSettings() {
+        startActivity(new Intent(this, DiagnosticsActivity.class));
     }
 
     private LinearLayout.LayoutParams matchWrap() {
@@ -314,28 +254,16 @@ public final class HomeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
-    private View iconButton(int res, String desc, final Runnable action) {
-        FrameLayout holder = new FrameLayout(this);
-        int size = Ui.dpi(this, 42);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-        lp.leftMargin = Ui.dpi(this, 6);
-        holder.setLayoutParams(lp);
-        holder.setBackground(Ui.circularButton(this));
-        ImageView iv = new ImageView(this);
-        iv.setImageResource(res);
-        iv.setColorFilter(Ui.TEXT);
-        int inner = Ui.dpi(this, 18);
-        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(inner, inner);
-        ivLp.gravity = Gravity.CENTER;
-        holder.addView(iv, ivLp);
-        holder.setContentDescription(desc);
-        holder.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                action.run();
-            }
-        });
-        return holder;
+    private View flexSpace(float weight) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, weight));
+        return v;
+    }
+
+    private int screenHeightDp() {
+        DisplayMetrics m = getResources().getDisplayMetrics();
+        return Math.round(m.heightPixels / m.density);
     }
 
     // ---------------------------------------------------------------- state
@@ -344,8 +272,8 @@ public final class HomeActivity extends Activity {
         if (busy || !GuardApp.prefs().hasCredentials()) {
             return;
         }
-        setBusy(true, "CHECKING", "Talking to your router…");
-        GuardApp.controller().refresh(new com.vikingzz.wifiguard.core.Bg.Callback<GuardController.Status>() {
+        setBusyState("CHECKING", "Reading the router…");
+        GuardApp.controller().refresh(new Bg.Callback<GuardController.Status>() {
             @Override
             public void ok(GuardController.Status value) {
                 render(value);
@@ -363,97 +291,125 @@ public final class HomeActivity extends Activity {
             startActivity(new Intent(this, SetupActivity.class));
             return;
         }
+        if (!GuardApp.prefs().hasTarget()) {
+            startActivity(new Intent(this, DevicePickerActivity.class));
+            return;
+        }
         if (busy) {
             return;
         }
-        final boolean wantBlock = !(last != null && last.blocked);
-        setBusy(true, wantBlock ? "BLOCKING" : "ALLOWING",
-                wantBlock ? "Cutting " + GuardApp.prefs().targetName() + " off…"
-                        : "Letting " + GuardApp.prefs().targetName() + " back on…");
-        GuardApp.controller().setBlocked(wantBlock,
-                new com.vikingzz.wifiguard.core.Bg.Callback<GuardController.Status>() {
-                    @Override
-                    public void ok(GuardController.Status value) {
-                        render(value);
-                    }
+        if (needsUnlock() && !unlockedOnce) {
+            askToUnlock();
+            return;
+        }
+        if (last == null) {
+            refresh();
+            return;
+        }
+        final boolean wantBlock = !last.blocked;
+        setBusyState(wantBlock ? "BLOCKING" : "ALLOWING", "Talking to the router…");
+        GuardApp.controller().setBlocked(wantBlock, new Bg.Callback<GuardController.Status>() {
+            @Override
+            public void ok(GuardController.Status value) {
+                render(value);
+            }
 
-                    @Override
-                    public void fail(Exception e) {
-                        renderError(e);
-                    }
-                });
+            @Override
+            public void fail(Exception e) {
+                renderError(e);
+            }
+        });
     }
 
-    private void setBusy(boolean isBusy, String label, String hint) {
-        busy = isBusy;
-        orb.setBusy(isBusy);
-        if (isBusy) {
-            orb.setAccent(Ui.VIOLET);
-            stateLabel.setText(label);
-            stateLabel.setTextColor(Ui.VIOLET);
-            stateHint.setText(hint);
-        }
+    private void setBusyState(String label, String hint) {
+        busy = true;
+        orb.setBusy(true);
+        orb.setAccent(NEUTRAL);
+        stateLabel.setText(label);
+        stateLabel.setTextColor(NEUTRAL);
+        hintLabel.setTextColor(Ui.INK_SOFT);
+        hintLabel.setText(hint);
+        detailsLink.setVisibility(View.GONE);
     }
 
     private void render(GuardController.Status s) {
         busy = false;
         last = s;
         orb.setBusy(false);
-        int accent = s.blocked ? Ui.DANGER : Ui.MINT;
+        int accent = s.blocked ? Ui.RED : Ui.GREEN;
         orb.setAccent(accent);
 
         stateLabel.setText(s.blocked ? "BLOCKED" : "ALLOWED");
         stateLabel.setTextColor(accent);
-        stateHint.setText(s.blocked
-                ? s.name + " is cut off. Tap the orb to let it back on."
-                : "Tap the orb to cut " + s.name + " off your Wi-Fi.");
+        hintLabel.setTextColor(Ui.INK_SOFT);
+        hintLabel.setText(s.blocked
+                ? shortName(s.name) + " has no internet. Tap to allow."
+                : "Tap to cut " + shortName(s.name) + " off the Wi-Fi.");
 
-        deviceName.setText(s.name);
-        String ip = s.ip == null || s.ip.isEmpty() ? "no address yet" : s.ip;
-        deviceMeta.setText(ip + "  ·  " + s.mac.toUpperCase(Locale.US));
-        if (!s.online) {
-            stateHint.setText(s.blocked
-                    ? s.name + " is cut off. Tap the orb to let it back on."
-                    : s.name + " looks offline right now. The block still applies the "
-                    + "moment it reconnects.");
-        }
-        deviceStatus.setText(s.online ? "online" : "offline");
-        deviceStatus.setTextColor(s.online ? Ui.MINT : Ui.FAINT);
-        deviceDot.setBackground(Ui.oval(s.online ? Ui.MINT : Ui.FAINT));
+        deviceName.setText(shortName(s.name));
+        String ip = s.ip == null || s.ip.isEmpty() ? "address pending" : s.ip;
+        deviceMeta.setText(ip + "   ·   " + s.mac.toUpperCase(Locale.US)
+                + (s.online ? "" : "   ·   offline"));
 
-        routerState.setText("CONNECTED");
-        routerState.setTextColor(Ui.MINT);
-        routerValue.setText(GuardApp.prefs().host());
-        errorCard.setVisibility(View.GONE);
+        routerDot.setBackground(Ui.oval(accent));
+        routerText.setText("Router " + GuardApp.prefs().host() + " · connected");
+        routerText.setTextColor(Ui.INK_FAINT);
+        detailsLink.setVisibility(View.GONE);
     }
 
     private void renderError(Exception e) {
         busy = false;
         orb.setBusy(false);
-        orb.setAccent(Ui.AMBER);
+        orb.setAccent(NEUTRAL);
         stateLabel.setText("NOT CONNECTED");
-        stateLabel.setTextColor(Ui.AMBER);
-        stateHint.setText("Tap the orb to try again.");
+        stateLabel.setTextColor(Ui.RED);
 
-        String title = "Something did not work";
-        String body = e.getMessage() == null ? e.toString() : e.getMessage();
+        String title = e.getMessage() == null ? "Something went wrong" : e.getMessage();
         if (e instanceof RouterException) {
-            RouterException re = (RouterException) e;
-            title = re.title();
-            body = re.getMessage();
+            title = ((RouterException) e).getMessage();
         }
-        errorTitle.setText(title);
-        errorBody.setText(body);
-        errorCard.setVisibility(View.VISIBLE);
-        routerState.setText("OFFLINE");
-        routerState.setTextColor(Ui.AMBER);
+        hintLabel.setTextColor(Ui.INK_SOFT);
+        hintLabel.setText(title + "  Tap the button to retry.");
+        detailsLink.setVisibility(View.VISIBLE);
+
+        routerDot.setBackground(Ui.oval(Ui.RED));
+        routerText.setText("Router " + GuardApp.prefs().host() + " · no answer");
+        routerText.setTextColor(Ui.RED);
     }
 
-    private String versionName() {
-        try {
-            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception e) {
-            return "1.0";
+    private void renderLocked() {
+        busy = false;
+        orb.setBusy(false);
+        orb.setAccent(NEUTRAL);
+        stateLabel.setText("LOCKED");
+        stateLabel.setTextColor(NEUTRAL);
+        hintLabel.setTextColor(Ui.INK_SOFT);
+        hintLabel.setText("Unlock this phone to change the Wi-Fi.");
+        detailsLink.setVisibility(View.GONE);
+    }
+
+    private void renderNeedSetup() {
+        busy = false;
+        orb.setBusy(false);
+        orb.setAccent(NEUTRAL);
+        stateLabel.setText("SET UP");
+        stateLabel.setTextColor(NEUTRAL);
+        hintLabel.setTextColor(Ui.INK_SOFT);
+        hintLabel.setText("Tap the button and sign in to the router once.");
+        deviceName.setText("VI KINGZZ Guard");
+        deviceMeta.setText("router not linked yet");
+        routerDot.setBackground(Ui.oval(Ui.INK_FAINT));
+        routerText.setText("Router not set");
+        routerText.setTextColor(Ui.INK_FAINT);
+        detailsLink.setVisibility(View.GONE);
+    }
+
+    /** "OPPO-F7" -> "OPPO F7" reads better in a 32sp headline. */
+    private static String shortName(String name) {
+        if (name == null || name.isEmpty()) {
+            return "the device";
         }
+        String n = name.replace('-', ' ').replace('_', ' ').trim();
+        return n.length() > 22 ? n.substring(0, 22) : n;
     }
 }

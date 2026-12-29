@@ -1,71 +1,75 @@
 # VI KINGZZ Guard
 
-One button that cuts a chosen phone off your Wi-Fi — and one tap to let it back on.
+One button that cuts your OPPO F7 off the Wi-Fi — and one tap to let it back on.
 
-Built for a Huawei ONT/router at `192.168.18.1` (the ISP-provided box in most
-Huawei/PTCL-style installations), talking to the same web interface the router's
-own admin page uses. It does not need root, a special app on the other phone, or
-any cloud service.
+No login screen. No setup. It is already pointed at your router
+(`192.168.18.1`) and at the phone you want to control
+(`OPPO-F7`, `192.168.18.11`). Install it, open it, press the green button.
 
 ![Home screen, device allowed](docs/preview-allowed.png)
 ![Home screen, device blocked](docs/preview-blocked.png)
 
-*(Design previews rendered from the same geometry and palette as the Java
-views — see `scripts/preview_ui.py`. The APK is the real thing.)*
+**Green = the phone can use the Wi-Fi. Red = it cannot.** That colour change is
+the entire feedback model. The previews above are rendered from the same
+geometry, type sizes and palette the Java views use
+(`scripts/preview_ui.py`); the APK is the real thing.
 
 ```
-┌──────────────────────────────────────┐
-│  VI KINGZZ                    ⟳  ⚙  │
-│                                      │
-│  Wi-Fi Guard                         │
-│  Cut one device off your Wi-Fi.      │
-│                                      │
-│              ╭────────╮              │
-│             │          │             │
-│             │   ⏻      │   ← tap me  │
-│             │          │             │
-│              ╰────────╯              │
-│               BLOCKED                │
-│      Tap the orb to let it back on.  │
-│                                      │
-│  ┌────────────────────────────────┐  │
-│  │ (O) OPPO-F7            ● online│  │
-│  │     192.168.18.11 · D2:ED:…:1C │  │
-│  └────────────────────────────────┘  │
-│  ┌────────────────────────────────┐  │
-│  │ ((•)) Router  192.168.18.1  OK │  │
-│  └────────────────────────────────┘  │
-└──────────────────────────────────────┘
+┌────────────────────────────────────────┐
+│  VI KINGZZ                         ⟳   │
+│                                        │
+│              OPPO F7                   │
+│        192.168.18.11 · D2:ED:…:1C      │
+│                                        │
+│              ╭──────────╮              │
+│             │     ⏻      │             │
+│             │            │             │
+│              ╰──────────╯              │
+│                                        │
+│               ALLOWED                  │
+│      Tap to cut OPPO F7 off the Wi-Fi. │
+│                                        │
+│      ● Router 192.168.18.1 · connected │
+│                                        │
+│           Made by Rao Qasim            │
+└────────────────────────────────────────┘
 ```
 
-## Install
+White paper, near-black type, one saturated colour that only ever means state.
+The button is the only thing you can get wrong, and it is the size of your thumb.
 
-1. Copy `dist/ViKingzzGuard.apk` to the phone (USB, Google Drive, Telegram —
-   anything), or download it directly on the phone.
-2. Tap the file. Android asks to allow installs from that app the first time —
-   allow it, then tap **Install**.
-   *Play Protect may show "unrecognised app developer" because this is
-   self-signed; that is expected for a sideloaded app. Tap "Install anyway".*
-3. Open **VI KINGZZ Guard**. It is already pre-configured for your router and
-   for `OPPO-F7`.
+## Installation
 
-Requires Android 7.0 (API 24) or newer. The phone must be on the same Wi-Fi as
-the router.
+**Download:** [ViKingzzGuard.apk](https://github.com/raoqasim404/VI_KINGZZ/releases/latest/download/ViKingzzGuard.apk)
+— open that link on the phone (Chrome), or copy the file over by USB/Drive.
+
+1. Tap the downloaded file. Android asks to allow installs from Chrome (or your
+   file manager) the first time — allow it, then tap **Install**.
+   *Play Protect may say "unrecognised app developer" because the app is
+   self-signed. Tap **Install anyway** / **More details → Install anyway**.*
+2. Open **VI KINGZZ Guard**.
+3. Press the button. The phone must be on the same Wi-Fi as the router; there is
+   nothing else to do — no account, no password, no device picking.
+
+Requires Android 7.0 (API 24) or newer. Signed with a 4096-bit RSA key
+(`CN=VI KINGZZ Guard, O=VI KINGZZ, C=PK`), APK Signature Scheme v2 + v3.
 
 ## Use
 
-* **Tap the orb** → the device is cut off. The orb turns red and says `BLOCKED`.
-* **Tap again** → it is allowed back on. The orb turns mint and says `ALLOWED`.
-* **Quick Settings tile** — pull down the notification shade twice, edit tiles,
-  add **Wi-Fi Guard**. One tap from anywhere, no need to open the app.
-* **Device card** — tap to switch which device is controlled (the router's own
-  device list is shown, with the OPPO pre-marked).
-* **⚙ / slider icon** — settings, the live activity log, and the optional
-  "Require unlock" switch.
+* **Green button** → tap it, it turns red, the label reads `BLOCKED`, and the
+  OPPO has no internet. The phone stays connected to Wi-Fi but cannot reach
+  anything past the router.
+* **Red button** → tap it, it turns green, `ALLOWED`, and the OPPO is back online.
+* **⟳ (top right)** → ask the router again. The app also does this every time you
+  open it, so what you see is the router's real state, not a guess.
+* **Quick Settings tile** — pull the shade down twice, edit tiles, add
+  **Wi-Fi Guard**. Same toggle, without opening the app.
+* **Long-press the button, ⟳, or the credit line** → settings: the live activity
+  log, the optional "require unlock" switch, the device list, and
+  "forget everything". Nothing there is needed for normal use.
 
-First run (if the prefilled details were wiped) asks for the router address,
-username and password once, verifies them against the router, and then never
-asks again.
+Everything the home screen shows comes from the router itself: the device name,
+its IP, whether it is online, and whether it is in the block list.
 
 ## How the block actually works
 
@@ -136,9 +140,10 @@ app/src/main/AndroidManifest.xml
 app/src/main/java/com/vikingzz/wifiguard/
   core/     Keystore vault, prefs, logging, LAN address guard, threading
   router/   Huawei web-UI client, page parsers, block/unblock orchestration
-  ui/       Home (the orb), setup, device picker, settings; custom-drawn views
+  ui/       Home (the button), device picker, settings; custom-drawn views,
+            light theme tokens in Ui.java
   qs/       Quick Settings tile
   res/      strings, theme, vector icons, launcher icons
 dist/       installable, signed APK
-scripts/    bootstrap, build, parser tests, icon rendering
+scripts/    bootstrap, build, parser tests, icon + UI preview rendering
 ```
