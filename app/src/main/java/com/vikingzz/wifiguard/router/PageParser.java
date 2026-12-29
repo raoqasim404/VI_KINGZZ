@@ -39,6 +39,10 @@ public final class PageParser {
             Pattern.compile("(?:enableFilter|MacFilterRight)\\s*=\\s*'?(\\d)'?");
     private static final Pattern P_MODE =
             Pattern.compile("(?:var\\s+)?\\bMode\\s*=\\s*'?(\\d)'?");
+    private static final Pattern P_ENABLE_FILTER =
+            Pattern.compile("enableFilter\\s*=\\s*'?(\\d)'?");
+    private static final Pattern P_MAC_RIGHT =
+            Pattern.compile("MacFilterRight\\s*=\\s*'?(\\d)'?");
 
     private static final Pattern P_TOKEN_A =
             Pattern.compile("(?is)id=\"hwonttoken\"[^>]*?value=\"([0-9a-fA-F]+)\"");
@@ -103,6 +107,27 @@ public final class PageParser {
             return new FilterState(false, false, entries, "");
         }
 
+        String rawEnable = match1(P_ENABLE_FILTER, body);
+        String rawRight = match1(P_MAC_RIGHT, body);
+        String rawMode = match1(P_MODE, body);
+        StringBuilder rawBuilder = new StringBuilder();
+        if (!rawEnable.isEmpty()) {
+            rawBuilder.append("enableFilter=").append(rawEnable);
+        }
+        if (!rawRight.isEmpty()) {
+            if (rawBuilder.length() > 0) {
+                rawBuilder.append(' ');
+            }
+            rawBuilder.append("MacFilterRight=").append(rawRight);
+        }
+        if (!rawMode.isEmpty()) {
+            if (rawBuilder.length() > 0) {
+                rawBuilder.append(' ');
+            }
+            rawBuilder.append("Mode=").append(rawMode);
+        }
+        String raw = rawBuilder.toString();
+
         Matcher e = P_ENABLED.matcher(body);
         if (e.find()) {
             enabled = "1".equals(e.group(1));
@@ -134,7 +159,7 @@ public final class PageParser {
             }
             entries.add(new FilterState.Entry(domain, mac, alias));
         }
-        return new FilterState(enabled, whitelist, entries, findToken(body));
+        return new FilterState(enabled, whitelist, entries, findToken(body), raw);
     }
 
     // ------------------------------------------------------------- helpers
@@ -161,6 +186,11 @@ public final class PageParser {
         }
         m.appendTail(sb);
         return sb.toString();
+    }
+
+    private static String match1(Pattern p, String body) {
+        Matcher m = p.matcher(body);
+        return m.find() ? m.group(1) : "";
     }
 
     private static String firstMatch(Pattern p, List<String> args) {

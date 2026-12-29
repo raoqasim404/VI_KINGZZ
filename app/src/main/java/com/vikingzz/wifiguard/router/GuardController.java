@@ -159,8 +159,7 @@ public final class GuardController {
     // ---------------------------------------------------------------- reads
 
     public synchronized Status statusSync() throws RouterException {
-        String mac = prefs.targetMac();
-        if (mac.isEmpty()) {
+        if (prefs.targetMac().isEmpty()) {
             throw new RouterException(RouterException.Kind.ROUTER_STATE,
                     "No device has been chosen yet");
         }
@@ -169,13 +168,8 @@ public final class GuardController {
 
         FilterState f = c.filter();
         List<RouterDevice> devices = c.devices();
-        RouterDevice match = find(devices, mac);
-
-        if (match != null) {
-            prefs.setTarget(mac,
-                    match.name.isEmpty() ? prefs.targetName() : match.name,
-                    match.ip.isEmpty() ? prefs.targetIp() : match.ip);
-        }
+        RouterDevice match = resolve(devices);
+        String mac = match != null && !match.mac.isEmpty() ? match.mac : prefs.targetMac();
 
         int others = 0;
         for (FilterState.Entry e : f.entries) {
@@ -194,15 +188,17 @@ public final class GuardController {
                 f.whitelist,
                 others);
         prefs.setLastBlocked(s.blocked ? 1 : 0);
-        log.add(TAG, "status: " + f.describe() + " online=" + s.online + " blocked=" + s.blocked);
+        log.add(TAG, "status: " + f.describe() + " target=" + mac
+                + " online=" + s.online + " blocked=" + s.blocked);
+        log.add(TAG, "router devices: " + summarize(devices));
+        log.add(TAG, "filter list: " + describeEntries(f));
         return s;
     }
 
     // --------------------------------------------------------------- writes
 
     public synchronized Status setBlockedSync(boolean block) throws RouterException {
-        String mac = prefs.targetMac();
-        if (mac.isEmpty()) {
+        if (prefs.targetMac().isEmpty()) {
             throw new RouterException(RouterException.Kind.ROUTER_STATE,
                     "No device has been chosen yet");
         }
@@ -210,6 +206,13 @@ public final class GuardController {
         c.ensureSession(SESSION_MAX_AGE_MS);
 
         FilterState f = c.filter();
+        List<RouterDevice> devices = c.devices();
+        RouterDevice match = resolve(devices);
+        String mac = match != null && !match.mac.isEmpty() ? match.mac : prefs.targetMac();
+        log.add(TAG, (block ? "block " : "allow ") + mac + " (router name="
+                + (match == null ? "not in device list" : match.name)
+                + " " + (match != null && match.online ? "online" : "offline") + ")");
+        log.add(TAG, "router devices: " + summarize(devices));
 
         if (block) {
             if (!f.enabled) {
@@ -295,6 +298,82 @@ public final class GuardController {
                 others);
         prefs.setLastBlocked(s.blocked ? 1 : 0);
         return s;
+    }
+
+
+    /**
+     * The device the user means, even after Android rotates its private MAC.
+     *
+     * The OPPO publishes a randomised, locally-administered address on this
+     * network (d2:ed:…), so the address in the router's list can change between
+     * sessions - and a block written against the old address silently does
+     * nothing. Exact MAC first; if that is gone, follow the device by name and
+     * rewrite the stored target.
+     */
+    private RouterDevice resolve(List<RouterDevice> devices) {
+        if (devices == null || devices.isEmpty()) {
+            return null;
+        }
+        RouterDevice exact = find(devices, prefs.targetMac());
+        if (exact != null) {
+            return exact;
+        }
+        String want = canonical(prefs.targetName());
+        if (want.isEmpty()) {
+            return null;
+        }
+        for (RouterDevice d : devices) {
+            if (canonical(d.name).equals(want) && !d.mac.isEmpty()) {
+                if (!sameMac(d.mac, prefs.targetMac())) {
+                    log.add(TAG, "target follows name: " + prefs.targetMac() + " -> " + d.mac);
+                    prefs.setTarget(d.mac, d.name.isEmpty() ? prefs.targetName() : d.name, d.ip);
+                }
+                return d;
+            }
+        }
+        return null;
+    }
+
+    private static String canonical(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.US).replaceAll("[^a-z0-9]", "");
+    }
+
+    private static String summarize(List<RouterDevice> devices) {
+        StringBuilder sb = new StringBuilder();
+        for (RouterDevice d : devices) {
+            if (sb.length() > 0) {
+                sb.append(" | ");
+            }
+            sb.append(d.name.isEmpty() ? "?" : d.name).append(' ')
+                    .append(d.mac).append(' ').append(d.ip.isEmpty() ? "-" : d.ip)
+                    .append(d.online ? " online" : " offline");
+            if (sb.length() > 600) {
+                sb.append(" ...");
+                break;
+            }
+        }
+        return sb.length() == 0 ? "(none)" : sb.toString();
+    }
+
+    private static String describeEntries(FilterState f) {
+        if (f.entries.isEmpty()) {
+            return "(empty)";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (FilterState.Entry e : f.entries) {
+            if (sb.length() > 0) {
+                sb.append(" | ");
+            }
+            sb.append(e.mac);
+            if (e.domain == null || e.domain.isEmpty()) {
+                sb.append(" [no id]");
+            }
+            if (sb.length() > 400) {
+                sb.append(" ...");
+                break;
+            }
+        }
+        return sb.toString();
     }
 
     // -------------------------------------------------------------- helpers

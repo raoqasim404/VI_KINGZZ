@@ -20,6 +20,7 @@ public final class PageParserTest {
         filterEnabledBlacklist();
         filterEnabledWhitelist();
         tokenVariants();
+        rawSwitches();
         hexEscapes();
         if (failures > 0) {
             System.out.println("\n" + failures + " FAILURE(S)");
@@ -125,6 +126,24 @@ public final class PageParserTest {
         check("x.X_HW_Token input", "xyz".equals(
                 PageParser.findToken("<input name=\"x.X_HW_Token\" value=\"xyz\">")));
         check("no token", "".equals(PageParser.findToken("<html></html>")));
+    }
+
+    /** The switches a pasted log has to show verbatim, both firmware spellings. */
+    private static void rawSwitches() {
+        String both = "var enableFilter = '0';\nvar MacFilterRight = '1';\nvar Mode = '1';\n"
+                + "<input id=\"hwonttoken\" value=\"deadbeefcafe\" />";
+        FilterState st = PageParser.parseFilter(both);
+        check("raw has enableFilter", st.raw.contains("enableFilter=0"));
+        check("raw has MacFilterRight", st.raw.contains("MacFilterRight=1"));
+        check("raw has Mode", st.raw.contains("Mode=1"));
+        check("raw drives describe", st.describe().contains("enableFilter=0"));
+        check("first spelling wins", !st.enabled);
+        check("whitelist parsed", st.whitelist);
+        check("no entries", st.entries.isEmpty());
+
+        FilterState empty = PageParser.parseFilter("<html></html>");
+        check("empty raw", "".equals(empty.raw));
+        check("empty describe", !empty.describe().contains("("));
     }
 
     private static void hexEscapes() {

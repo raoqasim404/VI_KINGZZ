@@ -52,8 +52,8 @@ first and use the download icon in the top-right. Either way you end up with
 one file: `ViKingzzGuard.apk` (about 114 KB).
 
 SHA-256 of the published build:
-`82a4d099da80093a8c6bd4bb968c11049099eff93ab247cac8e94baa6dc654ef`
-(version 2.2, versionCode 4). If you can, check it before installing:
+`ea39af3d69a91656819c8d04a5492580320edcb736c2807f894d88ea303e645a`
+(version 2.3, versionCode 5). If you can, check it before installing:
 
 ```bash
 sha256sum ViKingzzGuard.apk
@@ -86,6 +86,33 @@ Requires Android 7.0 (API 24) or newer. Signed with a 4096-bit RSA key
 
 Everything the home screen shows comes from the router itself: the device name,
 its IP, whether it is online, and whether it is in the block list.
+
+## How to tell it worked
+
+The router's MAC filter is enforced when a device **joins** the network, so a
+phone that was already connected keeps the session it had. The app cannot kick
+it off the radio - only the router can - so after you press the button:
+
+1. On the OPPO, turn Wi-Fi **off**, wait three seconds, turn it **on**.
+2. Watch what happens:
+   * cannot join the network at all → blocked at the Wi-Fi level;
+   * joins, but says **Connected, no internet** → blocked at the internet level;
+   * joins and browses normally → the rule is not being enforced, and the app's
+     activity log will say why.
+
+The app tells you what the router reports: if the button is red and the line
+under it says *"… is still connected"*, the router still lists the phone as
+online. If it says *"… is off the Wi-Fi"*, the phone has no session left.
+
+The OPPO publishes a **randomised MAC** on this network (`D2:ED:…` is a
+locally-administered address), which Android can change on its own. The app
+follows the device by name when that happens and re-targets the block
+automatically.
+
+**Long-press the button → the activity log** records the filter page that
+answered, the raw `enableFilter` / `MacFilterRight` / `Mode` values, the whole
+device list the router returned, and the filter entries. "Copy" puts all of it
+on the clipboard.
 
 ## How the block actually works
 

@@ -338,9 +338,15 @@ public final class HomeActivity extends Activity {
         stateLabel.setText(s.blocked ? "BLOCKED" : "ALLOWED");
         stateLabel.setTextColor(accent);
         hintLabel.setTextColor(Ui.INK_SOFT);
-        hintLabel.setText(s.blocked
-                ? shortName(s.name) + " has no internet. Tap to allow."
-                : "Tap to cut " + shortName(s.name) + " off the Wi-Fi.");
+        if (s.blocked) {
+            hintLabel.setText(s.online
+                    // the honest case: the rule is on the router, but the phone
+                    // kept the session it already had
+                    ? shortName(s.name) + " is still connected. Switch its Wi-Fi off and on."
+                    : shortName(s.name) + " is off the Wi-Fi. Tap to allow it back.");
+        } else {
+            hintLabel.setText("Tap to cut " + shortName(s.name) + " off the Wi-Fi.");
+        }
 
         deviceName.setText(shortName(s.name));
         String ip = s.ip == null || s.ip.isEmpty() ? "address pending" : s.ip;

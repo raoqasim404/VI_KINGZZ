@@ -23,12 +23,20 @@ public final class FilterState {
     public final boolean whitelist;
     public final List<Entry> entries;
     public final String token;
+    /** The literal switch fields found on the page, e.g. "enableFilter=0 Mode=0". */
+    public final String raw;
 
     public FilterState(boolean enabled, boolean whitelist, List<Entry> entries, String token) {
+        this(enabled, whitelist, entries, token, "");
+    }
+
+    public FilterState(boolean enabled, boolean whitelist, List<Entry> entries, String token,
+                       String raw) {
         this.enabled = enabled;
         this.whitelist = whitelist;
         this.entries = entries == null ? new ArrayList<Entry>() : entries;
         this.token = token == null ? "" : token;
+        this.raw = raw == null ? "" : raw;
     }
 
     public Entry find(String mac) {
@@ -56,6 +64,7 @@ public final class FilterState {
     public String describe() {
         return "filter=" + (enabled ? "on" : "off")
                 + " mode=" + (whitelist ? "whitelist" : "blacklist")
-                + " entries=" + entries.size();
+                + " entries=" + entries.size()
+                + (raw.isEmpty() ? "" : " (" + raw + ")");
     }
 }

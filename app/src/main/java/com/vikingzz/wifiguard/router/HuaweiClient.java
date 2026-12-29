@@ -179,11 +179,14 @@ public final class HuaweiClient {
                 FilterState st = PageParser.parseFilter(body);
                 if (!st.token.isEmpty()) {
                     filterDir = dir;
+                    GuardLog.i(TAG, "filter page " + dir + " -> " + st.describe());
                     return st;
                 }
+                GuardLog.i(TAG, "filter page " + dir + " -> no token");
                 last = new RouterException(RouterException.Kind.PARSING,
                         "Found the MAC filter page but not its security token");
             } catch (RouterException e) {
+                GuardLog.i(TAG, "filter page " + dir + " -> " + e.getMessage());
                 last = e;
             }
         }
