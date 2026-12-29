@@ -1,9 +1,11 @@
 package com.vikingzz.wifiguard.ui;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -113,6 +115,23 @@ public final class Ui {
             MONO = Typeface.create("monospace", Typeface.NORMAL);
         }
         return MONO;
+    }
+
+    /**
+     * Paper-white system bars with dark icons. The theme attribute for dark
+     * navigation icons only exists from API 27, so older devices (and only
+     * them) get a dark bar instead of white-on-white buttons.
+     */
+    public static void applySystemBars(Activity a) {
+        a.getWindow().setStatusBarColor(BG);
+        if (Build.VERSION.SDK_INT >= 26) {
+            a.getWindow().setNavigationBarColor(BG);
+            View d = a.getWindow().getDecorView();
+            d.setSystemUiVisibility(d.getSystemUiVisibility()
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        } else {
+            a.getWindow().setNavigationBarColor(INK);
+        }
     }
 
     // --------------------------------------------------------- drawables

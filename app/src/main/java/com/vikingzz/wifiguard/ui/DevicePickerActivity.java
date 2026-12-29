@@ -37,8 +37,7 @@ public final class DevicePickerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(Ui.BG_TOP);
-        getWindow().setNavigationBarColor(Ui.BG_TOP);
+        Ui.applySystemBars(this);
         setContentView(buildUi());
         load();
     }

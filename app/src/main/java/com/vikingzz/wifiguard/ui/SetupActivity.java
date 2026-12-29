@@ -44,8 +44,7 @@ public final class SetupActivity extends Activity {
         // credentials on screen must not end up in screenshots or recents
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
-        getWindow().setStatusBarColor(Ui.BG_TOP);
-        getWindow().setNavigationBarColor(Ui.BG_TOP);
+        Ui.applySystemBars(this);
         setContentView(buildUi());
     }
 

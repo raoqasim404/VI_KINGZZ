@@ -40,8 +40,7 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
         super.onCreate(savedInstanceState);
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE);
-        getWindow().setStatusBarColor(Ui.BG_TOP);
-        getWindow().setNavigationBarColor(Ui.BG_TOP);
+        Ui.applySystemBars(this);
         setContentView(buildUi());
         GuardApp.log().addListener(this);
         refreshLog();
