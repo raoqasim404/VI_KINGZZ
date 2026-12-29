@@ -314,24 +314,40 @@ public final class GuardController {
         if (devices == null || devices.isEmpty()) {
             return null;
         }
-        RouterDevice exact = find(devices, prefs.targetMac());
-        if (exact != null) {
-            return exact;
-        }
+        String stored = prefs.targetMac();
+        RouterDevice exact = find(devices, stored);
+
+        RouterDevice byName = null;
         String want = canonical(prefs.targetName());
-        if (want.isEmpty()) {
-            return null;
-        }
-        for (RouterDevice d : devices) {
-            if (canonical(d.name).equals(want) && !d.mac.isEmpty()) {
-                if (!sameMac(d.mac, prefs.targetMac())) {
-                    log.add(TAG, "target follows name: " + prefs.targetMac() + " -> " + d.mac);
-                    prefs.setTarget(d.mac, d.name.isEmpty() ? prefs.targetName() : d.name, d.ip);
+        if (!want.isEmpty()) {
+            for (RouterDevice d : devices) {
+                if (canonical(d.name).equals(want) && !d.mac.isEmpty()) {
+                    byName = d;
+                    break;
                 }
-                return d;
             }
         }
-        return null;
+
+        // A phone that was blocked can still show up under its old address as
+        // offline while it sits on the network with a freshly rotated MAC. A
+        // live match always beats a dead one, whichever way it was found.
+        RouterDevice pick;
+        if (exact != null && exact.online) {
+            pick = exact;
+        } else if (byName != null && byName.online) {
+            pick = byName;
+        } else if (exact != null) {
+            pick = exact;
+        } else {
+            pick = byName;
+        }
+
+        if (pick != null && !pick.mac.isEmpty() && !sameMac(pick.mac, stored)) {
+            log.add(TAG, "target follows the device: " + stored + " -> " + pick.mac
+                    + " (" + pick.name + (pick.online ? ", online" : ", offline") + ")");
+            prefs.setTarget(pick.mac, pick.name.isEmpty() ? prefs.targetName() : pick.name, pick.ip);
+        }
+        return pick;
     }
 
     private static String canonical(String s) {

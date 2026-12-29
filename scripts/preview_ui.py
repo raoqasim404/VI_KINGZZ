@@ -115,7 +115,7 @@ def screen(blocked):
 
     accent = RED if blocked else GREEN
     state = "BLOCKED" if blocked else "ALLOWED"
-    hint = ("OPPO F7 has no internet. Tap to allow."
+    hint = ("OPPO F7 is off the Wi-Fi. Tap to allow it back."
             if blocked else "Tap to cut OPPO F7 off the Wi-Fi.")
 
     content_h = 780 - 24 - 24          # inside status + nav bars
@@ -144,8 +144,8 @@ def screen(blocked):
                  tracking=-sp(34) * 0.012)
     y += 40 + 7
     draw_tracked(d, dp(pad) + 0 * 1, dp(y + 8.5), "", font(REG, sp(12.5)), INK_FAINT)
-    draw_tracked(d, PX / 2, dp(y + 9), "192.168.18.11   \u00b7   D2:ED:FC:13:69:1C",
-                 font(REG, sp(13.5)), INK_FAINT)
+    meta = ("192.168.18.11 \u00b7 D2:ED:FC:13:69:1C \u00b7 " + ("offline" if blocked else "online"))
+    draw_tracked(d, PX / 2, dp(y + 9), meta, font(REG, sp(12.5)), INK_FAINT)
     y += 17 + 24
 
     # ---- the button -------------------------------------------------------

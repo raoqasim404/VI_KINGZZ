@@ -122,7 +122,7 @@ public final class HomeActivity extends Activity {
         col.addView(deviceName, matchWrap());
 
         col.addView(Ui.spacer(this, 7));
-        deviceMeta = Ui.text(this, "", 13.5f, Ui.INK_FAINT, Ui.regular());
+        deviceMeta = Ui.text(this, "", 12.5f, Ui.INK_FAINT, Ui.regular());
         deviceMeta.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(deviceMeta, matchWrap());
 
@@ -350,8 +350,8 @@ public final class HomeActivity extends Activity {
 
         deviceName.setText(shortName(s.name));
         String ip = s.ip == null || s.ip.isEmpty() ? "address pending" : s.ip;
-        deviceMeta.setText(ip + "   ·   " + s.mac.toUpperCase(Locale.US)
-                + (s.online ? "" : "   ·   offline"));
+        deviceMeta.setText(ip + " · " + s.mac.toUpperCase(Locale.US)
+                + (s.online ? " · online" : " · offline"));
 
         routerDot.setBackground(Ui.oval(accent));
         routerText.setText("Router " + GuardApp.prefs().host() + " · connected");
