@@ -12,7 +12,6 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -33,6 +32,7 @@ import com.vikingzz.wifiguard.core.Prefs;
 public final class DiagnosticsActivity extends Activity implements GuardLog.Listener {
 
     private TextView logView;
+    private TextView pageView;
     private LinearLayout routerCard;
     private ScrollView page;
     private boolean loadingRouter;
@@ -40,13 +40,34 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE);
         Ui.applySystemBars(this);
         setContentView(buildUi());
         GuardApp.log().addListener(this);
         refreshLog();
         loadRouterView();
+        loadPageExcerpt();
+    }
+
+    /** The router's own macfilter.asp, trimmed to the lines that matter. */
+    private void loadPageExcerpt() {
+        if (pageView == null) {
+            return;
+        }
+        pageView.setText("Reading…");
+        GuardApp.controller().filterPageExcerpt(
+                new com.vikingzz.wifiguard.core.Bg.Callback<String>() {
+                    @Override
+                    public void ok(String value) {
+                        pageView.setText(value == null || value.isEmpty()
+                                ? "The router did not return a filter page." : value);
+                    }
+
+                    @Override
+                    public void fail(Exception e) {
+                        pageView.setText(e.getMessage() == null ? "No answer from the router"
+                                : e.getMessage());
+                    }
+                });
     }
 
     /** The router's own view of the filter, in words, for a screenshot. */
@@ -175,6 +196,31 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
         int rp = Ui.dpi(this, 15);
         routerCard.setPadding(rp, rp, rp, rp);
         col.addView(routerCard);
+
+        // ---- the router's filter page, for when something refuses to work
+        col.addView(Ui.spacer(this, 12));
+        LinearLayout pageCard = Ui.column(this);
+        pageCard.setBackground(Ui.cardFlat(this));
+        int pp = Ui.dpi(this, 15);
+        pageCard.setPadding(pp, pp, pp, pp);
+        LinearLayout pageHead = Ui.row(this);
+        pageHead.addView(Ui.label(this, "Router page"));
+        pageHead.addView(Ui.flexible(this));
+        TextView pageRefresh = Ui.text(this, "Re-read", 11.5f, Ui.GREEN_DEEP, Ui.medium());
+        pageRefresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadPageExcerpt();
+            }
+        });
+        pageHead.addView(pageRefresh);
+        pageCard.addView(pageHead);
+        pageCard.addView(Ui.spacer(this, 8));
+        pageView = Ui.text(this, "", 9.5f, Ui.INK_SOFT, Ui.mono());
+        pageView.setLineSpacing(Ui.dp(this, 1.5f), 1f);
+        pageView.setTextIsSelectable(true);
+        pageCard.addView(pageView);
+        col.addView(pageCard);
 
         // ---- connection facts
         col.addView(Ui.spacer(this, 12));

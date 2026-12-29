@@ -165,6 +165,23 @@ public final class GuardController {
         });
     }
 
+    /** The router's own macfilter.asp, trimmed - for the settings screen. */
+    public void filterPageExcerpt(final Bg.Callback<String> cb) {
+        GuardApp.bg().run(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    HuaweiClient c = client();
+                    c.ensureSession(SESSION_MAX_AGE_MS);
+                    c.filter();
+                    GuardApp.bg().deliver(cb, c.filterPageExcerpt(), null);
+                } catch (Exception e) {
+                    GuardApp.bg().deliver(cb, null, e);
+                }
+            }
+        });
+    }
+
     // ---------------------------------------------------------------- reads
 
     public synchronized Status statusSync() throws RouterException {
@@ -240,20 +257,21 @@ public final class GuardController {
             // Writing it again is idempotent, and the read-back below is what
             // decides whether the app is allowed to say BLOCKED.
             boolean wasEnabled = f.enabled;
-            c.setFilterMode(true, false, f.token);
+            boolean accepted = c.setFilterMode(true, f.token);
             f = c.filter();
-            log.add(TAG, "filter after enable: " + f.describe());
+            log.add(TAG, "filter after enable: " + f.describe() + " accepted=" + accepted);
 
             if (!f.enabled) {
                 throw new RouterException(RouterException.Kind.ROUTER_STATE,
-                        "The router accepted the request but still reports MAC filtering as OFF"
-                                + (f.raw.isEmpty() ? "" : " (" + f.raw + ")"));
+                        "The router would not switch its MAC filter on"
+                                + (accepted ? " (it accepted the request but still reports OFF)."
+                                : " (HTTP 403 on set.cgi).") + " Nothing was blocked; see Settings.");
             }
             if (f.whitelist) {
                 // Safety interlock: this firmware answered the switch by
                 // going into allow-list mode, which would cut off every
                 // device that is not listed. Put it straight back.
-                c.setFilterMode(false, false, f.token);
+                c.setFilterMode(false, f.token);
                 prefs.setWeEnabledFilter(false);
                 throw new RouterException(RouterException.Kind.UNSUPPORTED,
                         "This router only offers \"allow only listed devices\" filtering, "
@@ -295,7 +313,7 @@ public final class GuardController {
             // leave the router as we found it: if we were the ones who enabled
             // the filter and nothing is blocked any more, switch it back off.
             if (prefs.weEnabledFilter() && f.enabled && f.entries.isEmpty()) {
-                c.setFilterMode(false, false, f.token);
+                c.setFilterMode(false, f.token);
                 prefs.setWeEnabledFilter(false);
                 f = c.filter();
             }

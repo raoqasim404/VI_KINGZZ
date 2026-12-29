@@ -69,6 +69,7 @@ public final class HuaweiClient {
     private long lastRequestAt;
     private long loginAt;
     private String filterDir;
+    private String lastFilterPageBody = "";
     private boolean loggedFilterForm;
 
     public HuaweiClient(String host, String user, String password) throws RouterException {
@@ -82,6 +83,35 @@ public final class HuaweiClient {
 
     public String host() {
         return host;
+    }
+
+    /** The last macfilter.asp body, trimmed to the parts that matter. */
+    public String filterPageExcerpt() {
+        String body = lastFilterPageBody == null ? "" : lastFilterPageBody;
+        if (body.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        String[] lines = body.split("\n");
+        for (String line : lines) {
+            String l = line.trim();
+            if (l.isEmpty()) {
+                continue;
+            }
+            boolean interesting = l.contains("cgi") || l.contains("name=") || l.contains("id=")
+                    || l.contains("x.") || l.contains("function") || l.contains("EnableMacFilter")
+                    || l.contains("MacfilterConfigList") || l.contains("stMacFilter");
+            if (interesting) {
+                sb.append(l.length() > 260 ? l.substring(0, 260) + " …" : l).append('\n');
+            }
+            if (sb.length() > 3000) {
+                sb.append("… trimmed");
+                break;
+            }
+        }
+        String out = sb.length() == 0 ? body.substring(0, Math.min(1200, body.length())) : sb.toString();
+        // never put a session token on a screen someone may share
+        return out.replaceAll("(?i)\\b[0-9a-f]{16,}\\b", "<token>");
     }
 
     /** The filter page this router actually serves, e.g. /html/bbsp/macfilter. */
@@ -186,6 +216,7 @@ public final class HuaweiClient {
                 FilterState st = PageParser.parseFilter(body);
                 if (!st.token.isEmpty()) {
                     filterDir = dir;
+                    lastFilterPageBody = body;
                     GuardLog.i(TAG, "filter page " + dir + " -> " + st.describe());
                     if (!loggedFilterForm) {
                         loggedFilterForm = true;
@@ -206,20 +237,43 @@ public final class HuaweiClient {
                 "This router does not expose MAC filtering");
     }
 
-    public synchronized void setFilterMode(boolean enabled, boolean whitelist, String token)
-            throws RouterException {
-        // Firmware in this range spells the master switch either way; send both
-        // names (the CGI ignores what it does not know) so one request covers
-        // both builds. Mode is always written explicitly - an implicit default
-        // here would mean "allow only the listed devices", which is the one
-        // mistake that can drop the whole house off the network.
+    /**
+     * Flips the master switch.
+     *
+     * The page names the field {@code EnableMacFilter} (not EnableFilter) and
+     * the read-only object behind it is the MacFilter instance, which is exactly
+     * what add.cgi/del.cgi already accept on this firmware. Writing a field the
+     * CGI does not know earns an HTTP 403, so the request carries the switch and
+     * the token only - nothing else to reject.
+     *
+     * @return true when a variant was accepted (HTTP &lt; 400)
+     */
+    public synchronized boolean setFilterMode(boolean enabled, String token) throws RouterException {
         String on = enabled ? "1" : "0";
-        String body = "x.EnableFilter=" + on
-                + "&x.MacFilterRight=" + on
-                + "&x.MacFilterPolicy=" + (whitelist ? "1" : "0")
-                + "&x.X_HW_Token=" + enc(token);
-        post(cgiPath("/set.cgi", "InternetGatewayDevice.X_HW_Security"), body);
-        GuardLog.i(TAG, "filter set enabled=" + enabled + " whitelist=" + whitelist);
+        String[][] attempts = {
+                {MAC_FILTER_DOMAIN, "x.EnableMacFilter"},
+                {"InternetGatewayDevice.X_HW_Security", "x.EnableMacFilter"},
+                {"InternetGatewayDevice.X_HW_Security", "x.EnableFilter"},
+        };
+        String[] seen = new String[attempts.length];
+        for (int i = 0; i < attempts.length; i++) {
+            String path = cgiPathFor(attempts[i][0], "/set.cgi", token);
+            String body = attempts[i][1] + "=" + on + "&x.X_HW_Token=" + enc(token);
+            Response r = request("POST", path, body);
+            GuardLog.i(TAG, "set " + attempts[i][0] + " " + attempts[i][1] + "=" + on
+                    + " -> HTTP " + r.code);
+            seen[i] = attempts[i][0] + "/" + attempts[i][1] + "=" + r.code;
+            if (r.code < 400) {
+                return true;
+            }
+            if (r.code == 401 || r.code == 403) {
+                // likely a session/permission refusal rather than a bad field:
+                // re-signing in once is cheap and rules it out
+                login();
+            }
+        }
+        GuardLog.i(TAG, "set.cgi refused by every variant: " + java.util.Arrays.toString(seen));
+        return false;
     }
 
     public synchronized void addEntry(String mac, String alias, String token) throws RouterException {
@@ -270,6 +324,10 @@ public final class HuaweiClient {
             }
         }
         return sb.length() == 0 ? "(no named fields)" : sb.toString();
+    }
+
+    private String cgiPathFor(String xParam, String cgi, String token) {
+        return cgiPath(cgi, xParam);
     }
 
     private String cgiPath(String cgi, String xParam) {
@@ -324,8 +382,9 @@ public final class HuaweiClient {
             r = request("POST", path, form);
         }
         if (r.code >= 400) {
+            GuardLog.i(TAG, "HTTP " + r.code + " from " + path);
             throw new RouterException(RouterException.Kind.UNSUPPORTED,
-                    "Router refused " + path + " (HTTP " + r.code + ")");
+                    "The router refused that change (HTTP " + r.code + ")");
         }
         return r.body;
     }
