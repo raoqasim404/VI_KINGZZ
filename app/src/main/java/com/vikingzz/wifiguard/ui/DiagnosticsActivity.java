@@ -33,7 +33,9 @@ import com.vikingzz.wifiguard.core.Prefs;
 public final class DiagnosticsActivity extends Activity implements GuardLog.Listener {
 
     private TextView logView;
+    private LinearLayout routerCard;
     private ScrollView page;
+    private boolean loadingRouter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,6 +46,71 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
         setContentView(buildUi());
         GuardApp.log().addListener(this);
         refreshLog();
+        loadRouterView();
+    }
+
+    /** The router's own view of the filter, in words, for a screenshot. */
+    private void loadRouterView() {
+        if (loadingRouter) {
+            return;
+        }
+        loadingRouter = true;
+        renderRouterView(null);
+        GuardApp.controller().refresh(
+                new com.vikingzz.wifiguard.core.Bg.Callback<
+                        com.vikingzz.wifiguard.router.GuardController.Status>() {
+                    @Override
+                    public void ok(com.vikingzz.wifiguard.router.GuardController.Status value) {
+                        loadingRouter = false;
+                        renderRouterView(value);
+                    }
+
+                    @Override
+                    public void fail(Exception e) {
+                        loadingRouter = false;
+                        renderRouterView(null);
+                        if (routerCard != null && routerCard.getChildCount() > 1) {
+                            TextView row = Ui.text(DiagnosticsActivity.this,
+                                    e.getMessage() == null ? "No answer from the router"
+                                            : e.getMessage(), 11.5f, Ui.RED, Ui.regular());
+                            routerCard.addView(row);
+                        }
+                    }
+                });
+    }
+
+    private void renderRouterView(com.vikingzz.wifiguard.router.GuardController.Status s) {
+        if (routerCard == null) {
+            return;
+        }
+        routerCard.removeAllViews();
+        LinearLayout head = Ui.row(this);
+        head.addView(Ui.label(this, "What the router says"));
+        head.addView(Ui.flexible(this));
+        TextView refresh = Ui.text(this, "Re-check", 11.5f, Ui.GREEN_DEEP, Ui.medium());
+        refresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadRouterView();
+            }
+        });
+        head.addView(refresh);
+        routerCard.addView(head);
+        routerCard.addView(Ui.spacer(this, 6));
+
+        if (s == null) {
+            routerCard.addView(Ui.text(this, "Asking the router…", 12f, Ui.INK_SOFT, Ui.regular()));
+            return;
+        }
+        routerCard.addView(fact("MAC filter",
+                s.filterEnabled ? (s.whitelist ? "ON · allow list" : "ON · block list") : "OFF"));
+        routerCard.addView(fact("Switches", s.filterRaw.isEmpty() ? "not on the page" : s.filterRaw));
+        routerCard.addView(fact("Page", s.filterPage));
+        routerCard.addView(fact("Rules", String.valueOf(s.filterEntries)));
+        routerCard.addView(fact("OPPO F7",
+                (s.online ? "online" : "offline") + (s.blocked ? " · in block list" : " · not blocked")));
+        routerCard.addView(fact("Reported", s.at == 0 ? "-" : android.text.format.DateFormat
+                .format("HH:mm:ss", s.at).toString()));
     }
 
     @Override
@@ -101,8 +168,16 @@ public final class DiagnosticsActivity extends Activity implements GuardLog.List
         TextView sub = Ui.text(this, "Everything here stays on this phone.", 12.5f, Ui.DIM, Ui.regular());
         col.addView(sub);
 
+        // ---- what the router reports
+        col.addView(Ui.spacer(this, 18));
+        routerCard = Ui.column(this);
+        routerCard.setBackground(Ui.cardFlat(this));
+        int rp = Ui.dpi(this, 15);
+        routerCard.setPadding(rp, rp, rp, rp);
+        col.addView(routerCard);
+
         // ---- connection facts
-        col.addView(Ui.spacer(this, 20));
+        col.addView(Ui.spacer(this, 12));
         col.addView(factCard());
 
         // ---- unlock switch

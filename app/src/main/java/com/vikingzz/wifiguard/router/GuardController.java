@@ -30,10 +30,16 @@ public final class GuardController {
         public final boolean filterEnabled;
         public final boolean whitelist;
         public final int otherBlocked;
+        /** Literal switch fields off the router's filter page, e.g. "enableFilter=1 Mode=0". */
+        public final String filterRaw;
+        /** Which page answered, e.g. /html/bbsp/macfilter. */
+        public final String filterPage;
+        public final int filterEntries;
         public final long at;
 
         Status(boolean blocked, boolean online, String name, String ip, String mac,
-               boolean filterEnabled, boolean whitelist, int otherBlocked) {
+               boolean filterEnabled, boolean whitelist, int otherBlocked,
+               String filterRaw, String filterPage, int filterEntries) {
             this.blocked = blocked;
             this.online = online;
             this.name = name;
@@ -42,6 +48,9 @@ public final class GuardController {
             this.filterEnabled = filterEnabled;
             this.whitelist = whitelist;
             this.otherBlocked = otherBlocked;
+            this.filterRaw = filterRaw == null ? "" : filterRaw;
+            this.filterPage = filterPage == null ? "" : filterPage;
+            this.filterEntries = filterEntries;
             this.at = System.currentTimeMillis();
         }
     }
@@ -186,7 +195,10 @@ public final class GuardController {
                 mac,
                 f.enabled,
                 f.whitelist,
-                others);
+                others,
+                f.raw,
+                c.filterPage(),
+                f.entries.size());
         prefs.setLastBlocked(s.blocked ? 1 : 0);
         log.add(TAG, "status: " + f.describe() + " target=" + mac
                 + " online=" + s.online + " blocked=" + s.blocked);
@@ -215,32 +227,46 @@ public final class GuardController {
         log.add(TAG, "router devices: " + summarize(devices));
 
         if (block) {
-            if (!f.enabled) {
-                c.setFilterMode(true, false, f.token);
-                prefs.setWeEnabledFilter(true);
-                f = c.filter();
-                if (!f.enabled) {
-                    throw new RouterException(RouterException.Kind.ROUTER_STATE,
-                            "The router did not switch MAC filtering on");
-                }
-                if (f.whitelist) {
-                    // Safety interlock: this firmware answered the switch by
-                    // going into allow-list mode, which would cut off every
-                    // device that is not listed. Put it straight back.
-                    c.setFilterMode(false, false, f.token);
-                    prefs.setWeEnabledFilter(false);
-                    throw new RouterException(RouterException.Kind.UNSUPPORTED,
-                            "This router only offers \"allow only listed devices\" filtering, "
-                                    + "which would cut off other devices too. Nothing was changed.");
-                }
-            } else if (f.whitelist) {
+            if (f.whitelist) {
                 throw new RouterException(RouterException.Kind.ROUTER_STATE,
                         "The router is in \"allow only listed\" mode. Switch it to "
                                 + "\"block listed\" in the router's own Wi-Fi settings once, then retry.");
             }
+            log.add(TAG, "filter before: " + f.describe());
+
+            // Always re-assert the switch. The page reports its own state, and
+            // on this firmware that state has been wrong: an entry sitting in a
+            // filter that the router believes is "on" while nothing is filtered.
+            // Writing it again is idempotent, and the read-back below is what
+            // decides whether the app is allowed to say BLOCKED.
+            boolean wasEnabled = f.enabled;
+            c.setFilterMode(true, false, f.token);
+            f = c.filter();
+            log.add(TAG, "filter after enable: " + f.describe());
+
+            if (!f.enabled) {
+                throw new RouterException(RouterException.Kind.ROUTER_STATE,
+                        "The router accepted the request but still reports MAC filtering as OFF"
+                                + (f.raw.isEmpty() ? "" : " (" + f.raw + ")"));
+            }
+            if (f.whitelist) {
+                // Safety interlock: this firmware answered the switch by
+                // going into allow-list mode, which would cut off every
+                // device that is not listed. Put it straight back.
+                c.setFilterMode(false, false, f.token);
+                prefs.setWeEnabledFilter(false);
+                throw new RouterException(RouterException.Kind.UNSUPPORTED,
+                        "This router only offers \"allow only listed devices\" filtering, "
+                                + "which would cut off other devices too. Nothing was changed.");
+            }
+            if (!wasEnabled) {
+                prefs.setWeEnabledFilter(true);
+            }
+
             if (f.find(mac) == null) {
                 c.addEntry(mac, prefs.targetName(), f.token);
                 f = c.filter();
+                log.add(TAG, "filter after add: " + f.describe());
                 if (f.find(mac) == null) {
                     throw new RouterException(RouterException.Kind.ROUTER_STATE,
                             "The router accepted the request but the device never appeared "
@@ -295,7 +321,10 @@ public final class GuardController {
                 mac,
                 f.enabled,
                 f.whitelist,
-                others);
+                others,
+                f.raw,
+                c.filterPage(),
+                f.entries.size());
         prefs.setLastBlocked(s.blocked ? 1 : 0);
         return s;
     }

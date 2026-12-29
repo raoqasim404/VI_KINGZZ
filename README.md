@@ -52,8 +52,8 @@ first and use the download icon in the top-right. Either way you end up with
 one file: `ViKingzzGuard.apk` (about 114 KB).
 
 SHA-256 of the published build:
-`c9ad78493d1c6a2ce1097d2e32db2a094410527b84627ca629271deceba3124c`
-(version 2.4, versionCode 6). If you can, check it before installing:
+`b12afc8de8c8d6b632b90899a5e122bd1351762f34fbf0f74de19b989e282df8`
+(version 2.5, versionCode 7). If you can, check it before installing:
 
 ```bash
 sha256sum ViKingzzGuard.apk

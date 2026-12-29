@@ -69,6 +69,7 @@ public final class HuaweiClient {
     private long lastRequestAt;
     private long loginAt;
     private String filterDir;
+    private boolean loggedFilterForm;
 
     public HuaweiClient(String host, String user, String password) throws RouterException {
         String h = LanGuard.normalizeHost(host);
@@ -81,6 +82,12 @@ public final class HuaweiClient {
 
     public String host() {
         return host;
+    }
+
+    /** The filter page this router actually serves, e.g. /html/bbsp/macfilter. */
+    public String filterPage() {
+        String dir = filterDir == null ? FILTER_DIRS[0] : filterDir;
+        return dir + "/macfilter.asp";
     }
 
     // ------------------------------------------------------------------ auth
@@ -180,6 +187,10 @@ public final class HuaweiClient {
                 if (!st.token.isEmpty()) {
                     filterDir = dir;
                     GuardLog.i(TAG, "filter page " + dir + " -> " + st.describe());
+                    if (!loggedFilterForm) {
+                        loggedFilterForm = true;
+                        GuardLog.i(TAG, "filter form fields: " + formSummary(body));
+                    }
                     return st;
                 }
                 GuardLog.i(TAG, "filter page " + dir + " -> no token");
@@ -227,6 +238,38 @@ public final class HuaweiClient {
         String body = enc(domain) + "=&x.X_HW_Token=" + enc(token);
         post(cgiPath("/del.cgi", MAC_FILTER_DOMAIN), body);
         GuardLog.i(TAG, "removed filter entry");
+    }
+
+    /**
+     * The page's own form field names, for the activity log. This is how we
+     * learn what this firmware actually calls the enable switch, instead of
+     * guessing the spelling.
+     */
+    private static String formSummary(String body) {
+        if (body == null) {
+            return "(empty)";
+        }
+        StringBuilder sb = new StringBuilder();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?i)(?:name|id)\\s*=\\s*\"([^\"]{1,60})\"")
+                .matcher(body);
+        int seen = 0;
+        while (m.find() && seen < 14) {
+            String field = m.group(1);
+            if (field.startsWith("hwont") || field.equalsIgnoreCase("token")) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(field);
+            seen++;
+            if (sb.length() > 380) {
+                sb.append(" …");
+                break;
+            }
+        }
+        return sb.length() == 0 ? "(no named fields)" : sb.toString();
     }
 
     private String cgiPath(String cgi, String xParam) {
